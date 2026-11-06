@@ -2,7 +2,7 @@
 id: fm-9mm.16
 title: "Continue on another model: checks, then Resume on <model> for Pi builds"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-9mm
 blocked_by: ["fm-9mm.15"]
