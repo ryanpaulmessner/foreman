@@ -2,7 +2,7 @@
 id: fm-qpm.3
 title: "Skills write documents through foreman doc path"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-qpm
 blocked_by: ["fm-qpm.1"]

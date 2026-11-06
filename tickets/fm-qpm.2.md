@@ -2,7 +2,7 @@
 id: fm-qpm.2
 title: "foreman check refuses new documents outside the layout"
 type: feature
-status: in_progress
+status: closed
 priority: 2
 parent: fm-qpm
 blocked_by: ["fm-qpm.1"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-06
-closed: null
-close_reason: null
+closed: 2026-11-06
+close_reason: "PR #27 merged (7ec87ba); 1555 tests, 26 failures = base. CLI install held until fm-qpm.3."
 ---
 
 ## What to build
@@ -33,3 +33,6 @@ Consumes the layout rules module from fm-qpm.1. Adds `[docs] allow` and `[docs] 
 - [ ] Ticket validation output is unchanged for repos with no added documents.
 
 Spec: docs/specs/doc-layout.md (Decisions). Design pack: docs/specs/doc-layout.design.md.
+
+## Notes
+- 2026-11-06 claude: Config lives on the repo's [[repos]] entry in the global foreman.toml (docs = {allow, legacy}), per docs/spec.md 'no per-repo config file'. Rollout order: install CLI after fm-qpm.3, then add [repos.docs] entries. Note: legacy only changes the message; adds outside the layout are refused either way.
