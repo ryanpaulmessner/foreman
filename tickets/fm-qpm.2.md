@@ -2,7 +2,7 @@
 id: fm-qpm.2
 title: "foreman check refuses new documents outside the layout"
 type: feature
-status: open
+status: in_progress
 priority: 2
 parent: fm-qpm
 blocked_by: ["fm-qpm.1"]

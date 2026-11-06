@@ -2,7 +2,7 @@
 id: fm-qpm.1
 title: "foreman doc path: print the layout path for a ticket document or a note"
 type: feature
-status: in_progress
+status: closed
 priority: 2
 parent: fm-qpm
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-06
-closed: null
-close_reason: null
+closed: 2026-11-06
+close_reason: "PR #25 merged (a2b01b6); doc path command and DocLayout module, 31 tests; suite 26 failures = base"
 ---
 
 ## What to build
