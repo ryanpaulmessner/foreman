@@ -2,7 +2,7 @@
 id: fm-9mm.16
 title: "Continue on another model: checks, then Resume on <model> for Pi builds"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-9mm
 blocked_by: ["fm-9mm.15"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-03
-closed: null
-close_reason: null
+closed: 2026-11-09
+close_reason: "PR #29 merged (6aca775); deployed"
 ---
 
 Spec: `docs/specs/sessions-view.md` (approved 2026-11-03, card cfb2bce5). Design pack: `docs/specs/sessions-view.design.md`. The spec's Non-goals, Ask-first boundaries and copy tables apply to every ticket.
