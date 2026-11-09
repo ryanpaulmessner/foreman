@@ -2,7 +2,7 @@
 id: fm-qpm.3
 title: "Skills write documents through foreman doc path"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-qpm
 blocked_by: ["fm-qpm.1"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-06
-closed: null
-close_reason: null
+closed: 2026-11-09
+close_reason: "PR #28 (ac57872) and skills PR #3 (cde86c3) merged; deployed"
 ---
 
 ## What to build
