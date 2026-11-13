@@ -2,7 +2,7 @@
 id: fm-uo5
 title: "Try it before push: live preview and walkthrough on the review card"
 type: epic
-status: open
+status: closed
 priority: 2
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-13
-closed: null
-close_reason: null
+closed: 2026-11-13
+close_reason: "All tickets done: card (PR #32), gate (PR #33), devserve (PR #31), walkthrough (skills PR #4), close-out (skills, 25637f8); gate on for foreman and work"
 ---
 
 Spec: docs/specs/try-it.md (approved by Ryan 2026-11-13). Design pack: docs/specs/try-it.design.md.
