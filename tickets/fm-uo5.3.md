@@ -2,7 +2,7 @@
 id: fm-uo5.3
 title: "Foreman previews through devserve"
 type: task
-status: open
+status: closed
 priority: 2
 parent: fm-uo5
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-13
-closed: null
-close_reason: null
+closed: 2026-11-13
+close_reason: "PR #31 merged (73726b0); deployed"
 ---
 
 ## What to build
