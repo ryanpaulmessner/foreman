@@ -2,7 +2,7 @@
 id: fm-uo5.2
 title: "Push gate: refuse untried user-facing pushes"
 type: task
-status: open
+status: closed
 priority: 2
 parent: fm-uo5
 blocked_by: ["fm-uo5.1"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-13
-closed: null
-close_reason: null
+closed: 2026-11-13
+close_reason: "PR #33 merged (159b94e); deployed"
 ---
 
 ## What to build
