@@ -2,7 +2,7 @@
 id: fm-uo5.1
 title: "Review card with a live preview and walkthrough"
 type: task
-status: open
+status: closed
 priority: 2
 parent: fm-uo5
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-13
-closed: null
-close_reason: null
+closed: 2026-11-13
+close_reason: "PR #32 merged (cf00284); deployed"
 ---
 
 ## What to build
