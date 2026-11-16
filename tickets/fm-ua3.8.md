@@ -20,3 +20,6 @@ Harness audit (~/dev/work/notes/doc-cleanup-2026-11-16/done-E.md (Handoffs) and 
 - [ ] Refusal exits non-zero with the code
 - [ ] Spooled ask prints its id and a warning, non-zero exit
 - [ ] foreman skill outcome text updated
+
+## Notes
+- 2026-11-16 user: Also: foreman wait on an open_pr request printed JSON with raw control characters (from the PR body), which jq rejects ('control characters from U+0000 through U+001F must be escaped'). Seen 2026-11-16 on request cae9e995. Wait output must be valid JSON.
