@@ -2,7 +2,7 @@
 id: fm-ua3.6
 title: "foreman wait --any"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-ua3
 blocked_by: []
