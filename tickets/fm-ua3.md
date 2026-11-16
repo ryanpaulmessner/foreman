@@ -1,7 +1,7 @@
 ---
 id: fm-ua3
 title: "Coordinator workflow follow-ups (retro 11-13 and harness audit 11-16)"
-type: chore
+type: epic
 status: open
 priority: 2
 parent: null
