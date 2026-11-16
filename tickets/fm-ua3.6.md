@@ -2,7 +2,7 @@
 id: fm-ua3.6
 title: "foreman wait --any"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-ua3
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-16
-closed: null
-close_reason: null
+closed: 2026-11-16
+close_reason: "PR #35 merged (e83a1cf): foreman wait --any; rate-limited poll warnings"
 ---
 
 Retro finding 8 (notes/2026-11-13-retro-coordinator-workflows.md). The coordinator runs one background wait per card. `foreman wait --any <id> <id> ...` returns the first request to reach a final or answered state, with its id, in the same JSON shape.
