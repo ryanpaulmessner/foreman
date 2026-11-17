@@ -2,7 +2,7 @@
 id: fm-4sj
 title: "review_ui try-it card checks the SHA in repo path, not code_path (ReportSystem commits always refused)"
 type: bug
-status: in_progress
+status: closed
 priority: 2
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-13
-closed: null
-close_reason: null
+closed: 2026-11-17
+close_reason: "PR #38 merged (6f31aa5)"
 ---
 
 Found 2026-11-13 by the ai-chat coordinator (work-p8x.60, slice 90).
