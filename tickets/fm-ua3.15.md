@@ -26,3 +26,6 @@ Fix to decide: link from title and branch only, or count a body id only when the
 Acceptance:
 - [ ] A PR whose body only mentions a ticket id does not move that ticket's stage.
 - [ ] A wrongly linked CR can be unlinked through a recorded event, returning the ticket to its stage before the link.
+
+## Notes
+- 2026-11-18 claude: 2026-11-18: corrected work-44n (Ryan approved card 85bc3415) with abandon, revive, coordinator commit 1037e89 (events 3844-3846). #690 was not re-linked. The sync also did not re-link the already-open #683, because it emits only on snapshot changes; the unlink fix should re-link the ticket's open PRs.
