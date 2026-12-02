@@ -1,6 +1,6 @@
 # Session status you can trust
 
-Status: draft, not approved. Draft epic: `draft:session-status` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group A. Spec 2 of 5 from the herdr comparison.
+Status: approved by Ryan on 2026-12-02 (card bc28af91). Draft epic: `draft:session-status` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group A. Spec 2 of 5 from the herdr comparison.
 
 ## Goal
 
