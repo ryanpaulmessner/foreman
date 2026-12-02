@@ -1,6 +1,6 @@
 # Sessions attention: done-not-seen, pins, snooze and a finish notification
 
-Status: draft, not approved. Draft epic: `draft:sessions-polish` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, groups D and E. Spec 4a of the herdr comparison. Peek, keys and a command palette are spec 4b, written after this one.
+Status: approved by Ryan on 2026-12-02 (card cde71894). Draft epic: `draft:sessions-polish` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, groups D and E. Spec 4a of the herdr comparison. Peek, keys and a command palette are spec 4b, written after this one.
 
 ## Goal
 

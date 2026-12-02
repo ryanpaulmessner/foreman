@@ -1,6 +1,6 @@
 # Recovery after a restart
 
-Status: draft, not approved. Draft epic: `draft:session-recovery` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group F. Spec 5 of 5 from the herdr comparison.
+Status: approved by Ryan on 2026-12-02 (card f33afd5d). Draft epic: `draft:session-recovery` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group F. Spec 5 of 5 from the herdr comparison.
 
 ## Goal
 
