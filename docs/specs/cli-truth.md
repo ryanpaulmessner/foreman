@@ -1,6 +1,6 @@
 # A CLI that tells the truth
 
-Status: draft, not approved. Draft epic: `draft:cli-truth` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group C. Spec 1 of 5 from the herdr comparison.
+Status: approved by Ryan on 2026-12-02 (card d6d8f0f2). Draft epic: `draft:cli-truth` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group C. Spec 1 of 5 from the herdr comparison.
 
 ## Goal
 
