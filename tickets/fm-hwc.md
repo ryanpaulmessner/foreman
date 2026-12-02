@@ -26,3 +26,4 @@ Suspects, not checked: the code reloader recompiling after merges into ~/dev/for
 
 ## Notes
 - 2026-11-05 claude: 2026-11-05 18:29: ask review_ui printed 'foreman and spool unavailable; event not saved' but request 687c8bbb was saved and pending in approval_requests. The warning is wrong in this case too; the board answered 200 at the same time.
+- 2026-12-02 claude: 2026-12-02 first log pass (foreman coordinator): board.log has 779,134 Sent lines; 77 took 1 s or more and 31 took 2 s or more. So the board itself is rarely slow: most unavailable warnings do not come from a slow handler. 24 DBConnection.ConnectionError (connection closed) lines; no Compiling lines in this log. The log has no timestamps, so drops cannot be matched to a time yet. Next: check the client side (CLI start and 2 s receive timeout under machine load, Bandit accept queue) and add timestamps to the log.
