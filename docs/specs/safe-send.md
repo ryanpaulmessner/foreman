@@ -23,7 +23,7 @@ Success for Ryan: he can press Ask or Send at any time and the text arrives when
 
 ## Decisions
 
-1. **One message queue (agent call).** The board keeps one queue of pane messages. Each message has a target session, a sender, a kind, the text, and a state. These go through it: an answer that goes to a coordinator as a note and a relaunch note (both in the queue today), a card question (Ask on a card), Send message on the session page, a note to all coordinators and registered sessions, and the new `foreman send` command. The queue is the existing queued-notes store, extended so the target can be any live session (today: a coordinator only), the new kinds are allowed, and one card can have more than one message over time (today a unique index allows one note per card for all time).
+1. **One message queue (agent call).** Data: the queue table gets the sender and the hold time, new kinds and states, and its unique index on the card id becomes a plain index (design pack, Data). The board keeps one queue of pane messages. Each message has a target session, a sender, a kind, the text, and a state. These go through it: an answer that goes to a coordinator as a note and a relaunch note (both in the queue today), a card question (Ask on a card), Send message on the session page, a note to all coordinators and registered sessions, and the new `foreman send` command. The queue is the existing queued-notes store, extended so the target can be any live session (today: a coordinator only), the new kinds are allowed, and one card can have more than one message over time (today a unique index allows one note per card for all time).
 
    One typing function serves the queue and every other path that types (decision 9). It holds one lock per pane, so two texts are never typed into one pane at the same time, and it does the check before Enter (decision 3).
 
@@ -98,6 +98,8 @@ Success for Ryan: he can press Ask or Send at any time and the text arrives when
 10. **Replaces (agent call).** Ticket fm-zgd.17.6 (Ask holds the question). Its card copy, decided by Ryan on card e144ba3b, is kept.
 
 ## UI states
+
+Mockup: https://claude.ai/artifact/PVy8QRMD668iZvRELPuLbe
 
 **Card on Needs you, Ask about this**
 
