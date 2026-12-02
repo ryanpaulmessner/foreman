@@ -30,3 +30,6 @@ Ryan, 2026-11-04 (card e144ba3b, "Hold and send"; from his live check on chore f
 - [ ] Cancel returns the text to the box; a reload keeps the held question (test).
 - [ ] Session ends while held: ended copy with the text in the copy field (test).
 - [ ] verify ui of the held line at 1440 and 820, light and dark.
+
+## Notes
+- 2026-12-02 claude: Replaced by fm-jsa.4 (Ask on a card waits and sends) in epic fm-jsa; closes with fm-jsa.8.

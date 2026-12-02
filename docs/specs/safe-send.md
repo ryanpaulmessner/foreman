@@ -1,6 +1,6 @@
 # One safe way to type into a pane
 
-Status: draft, not approved. Draft epic: `draft:safe-send` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group B. Spec 3 of 5 from the herdr comparison.
+Status: approved by Ryan on 2026-12-02 (card fdc91b66). Draft epic: `draft:safe-send` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group B. Spec 3 of 5 from the herdr comparison.
 
 ## Goal
 
