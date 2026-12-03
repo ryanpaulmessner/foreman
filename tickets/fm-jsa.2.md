@@ -47,3 +47,6 @@ Consumes: the box readers and the compare function from ticket 1. Produces: the 
 - [ ] A pane whose box cannot be read (a dialog) gets no key from any path that uses the empty-box check.
 - [ ] Every call site of `send-keys` for a line of text in `lib/` goes through the function (a test or a grep check lists the allowed call sites).
 - [ ] Existing tests for queued notes, Send message, card Ask and Continue pass.
+
+## Notes
+- 2026-12-03 claude: 2026-12-03 (coordinator, found in the review of fm-jsa.1): Claude Code shows grey suggestion text in an empty prompt box (dim, after the prompt glyph and a no-break space). On 2026-12-03, 7 of 18 idle live Claude panes had one. A plain capture cannot tell it from a typed draft, and Enter on such a box submits the suggestion. The typing function must treat a suggestion-only box as empty, and must never press Enter when the box shows a suggestion and not the sent text. fm-jsa.1 round 3 adds the reader for this.
