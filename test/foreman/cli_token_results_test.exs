@@ -172,7 +172,8 @@ defmodule Foreman.CLITokenResultsTest do
         capture_io(:stderr, fn ->
           output =
             capture_io(fn ->
-              assert CLI.run(["ask", "decision", "s-1", "--json"], opts) == 0
+              assert CLI.run(["ask", "decision", "s-1", "--json"], opts) ==
+                       unquote(if kind == "too_large", do: 8, else: 7)
             end)
 
           assert %{
@@ -192,7 +193,8 @@ defmodule Foreman.CLITokenResultsTest do
         capture_io(:stderr, fn ->
           stdout =
             capture_io(fn ->
-              assert CLI.run(["ask", "decision", "s-1"], opts) == 0
+              assert CLI.run(["ask", "decision", "s-1"], opts) ==
+                       unquote(if kind == "too_large", do: 8, else: 7)
             end)
 
           assert {:ok, _} = Ecto.UUID.cast(String.trim(stdout))
@@ -227,7 +229,7 @@ defmodule Foreman.CLITokenResultsTest do
                 stdout =
                   capture_io(fn ->
                     assert CLI.run(["ask", "decision", "s-1"] ++ suffix, options(fn _ -> :ok end)) ==
-                             0
+                             if(status == 413, do: 8, else: 7)
                   end)
 
                 for secret <- [token, content, path], do: refute(stdout =~ secret)

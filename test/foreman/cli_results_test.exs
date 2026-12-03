@@ -190,7 +190,7 @@ defmodule Foreman.CLIResultsTest do
                 assert CLI.run(
                          unquote(args) ++ suffix,
                          options(fn _ -> flunk("read spooled") end)
-                       ) == 0
+                       ) == unquote(if hd(args) == "wait", do: 9, else: 0)
               end)
 
             assert Jason.decode!(output) == %{"state" => "pending"}
@@ -238,7 +238,7 @@ defmodule Foreman.CLIResultsTest do
 
     output =
       capture_io(fn ->
-        assert CLI.run(["ask", "decision", "s-1", "--json"], options(fn _ -> :error end)) == 0
+        assert CLI.run(["ask", "decision", "s-1", "--json"], options(fn _ -> :error end)) == 5
       end)
 
     body = Jason.decode!(output)
@@ -255,7 +255,7 @@ defmodule Foreman.CLIResultsTest do
       capture_io(:stderr, fn ->
         stdout =
           capture_io(fn ->
-            assert CLI.run(["ask", "decision", "s-1"], options(fn _ -> :error end)) == 0
+            assert CLI.run(["ask", "decision", "s-1"], options(fn _ -> :error end)) == 5
           end)
 
         assert {:ok, _} = Ecto.UUID.cast(String.trim(stdout))
@@ -294,7 +294,7 @@ defmodule Foreman.CLIResultsTest do
             assert CLI.run(
                      ["wait", "missing", "--timeout", "0"],
                      options(fn _ -> flunk("wait spooled") end)
-                   ) == 0
+                   ) == 10
           end)
 
         assert Jason.decode!(output)["kind"] == "unavailable"
@@ -315,7 +315,7 @@ defmodule Foreman.CLIResultsTest do
            } = Jason.decode!(output)
   end
 
-  test "every board command keeps its prior exit codes for each delivery result" do
+  test "group A and wait use named exit codes while other commands keep their codes" do
     uuid = Ecto.UUID.generate()
     body_file = Path.join(System.tmp_dir!(), "answer-#{uuid}.md")
     File.write!(body_file, "Answer body")
@@ -357,9 +357,36 @@ defmodule Foreman.CLIResultsTest do
         ["note", "test", "--all-coordinators", "--actor", "claude", "--session", "test"]
       ] ++ Enum.map(~w(create spec approve ticket abandon revive), &["epic", &1, "s-e"])
 
+    for args <- commands, prefix <- [[], ["--json"]] do
+      strict =
+        hd(args) in ["ask", "withdraw", "card-reply", "answer", "epic", "wait"] and
+          Enum.take(args, 2) != ["ask", "session_waiting"]
+
+      output =
+        capture_io(fn ->
+          assert CLI.run(prefix ++ args ++ ["--no-such-flag", "--json"]) ==
+                   if(strict, do: 2, else: 0)
+        end)
+
+      assert Jason.decode!(output)["kind"] == "usage"
+
+      if strict do
+        output =
+          capture_io(fn ->
+            assert CLI.run(args ++ ["--json"],
+                     clock: fn -> raise "clock unavailable" end,
+                     monotonic_time: fn -> raise "clock unavailable" end
+                   ) == 10
+          end)
+
+        assert Jason.decode!(output)["kind"] == "unavailable"
+      end
+    end
+
     for args <- commands,
         {reply, spool, kind} <- [
           {{200, %{"state" => "answered"}}, :ok, "saved"},
+          {:missing_token, :ok, "token_missing"},
           {{422, %{"error" => "refused"}}, :ok, "refused"},
           {{401, %{}}, :ok, "token_rejected"},
           {{403, %{}}, :error, "token_rejected"},
@@ -376,21 +403,55 @@ defmodule Foreman.CLIResultsTest do
         end
       end)
 
-      opts = options(fn _ -> spool end)
+      {:ok, %{request: parsed}} = CLI.parse(List.delete(args, "--overlay"))
+
+      opts =
+        options(fn _ ->
+          if parsed["transient"] == true or parsed["action"] in ["show", "ls", "wait"],
+            do: flunk("read or group C command spooled")
+
+          spool
+        end)
+
+      opts =
+        if reply == :missing_token,
+          do: Keyword.put(opts, :http, fn _, _ -> {:error, :token_unavailable} end),
+          else: opts
+
+      group_a =
+        hd(args) in ["ask", "withdraw", "card-reply", "answer", "epic"] and
+          Enum.take(args, 2) != ["ask", "session_waiting"]
 
       expected =
-        if kind == "out_of_order" and
-             (hd(args) not in ["ask", "wait"] or Enum.take(args, 2) == ["ask", "update"]),
-           do: 3,
-           else: 0
+        cond do
+          hd(args) == "wait" and kind in ["queued", "not_saved", "unknown"] ->
+            10
+
+          group_a or hd(args) == "wait" ->
+            %{
+              "saved" => 0,
+              "queued" => 0,
+              "out_of_order" => 3,
+              "refused" => 4,
+              "unknown" => 5,
+              "not_saved" => 6,
+              "token_missing" => 7,
+              "token_rejected" => 7,
+              "too_large" => 8
+            }[kind]
+
+          kind == "out_of_order" and hd(args) != "ask" ->
+            3
+
+          true ->
+            0
+        end
 
       capture_io(:stderr, fn ->
         output =
           capture_io(fn ->
             assert CLI.run(args ++ ["--json"], opts) == expected, inspect({args, kind})
           end)
-
-        {:ok, %{request: parsed}} = CLI.parse(List.delete(args, "--overlay"))
 
         expected_kind =
           if kind in ["queued", "unknown", "not_saved"] and
@@ -409,11 +470,42 @@ defmodule Foreman.CLIResultsTest do
         if expected_kind != "saved" do
           assert is_binary(body["message"])
           assert body["warning"] == body["message"]
-          assert String.starts_with?(body["hint"], "foreman ")
+
+          assert String.starts_with?(
+                   body["hint"],
+                   if(kind == "token_missing", do: "zsh ", else: "foreman ")
+                 )
 
           if parsed["action"] not in ["show", "ls", "wait"],
             do: assert({:ok, _} = Ecto.UUID.cast(body["request_id"]))
         end
+      end)
+    end
+  end
+
+  test "plain refused and out-of-order asks retain their request id" do
+    for {status, body, code} <- [
+          {422, %{"error" => "no"}, 4},
+          {409, %{"stage" => "queued", "allowed" => ["dispatch"]}, 3}
+        ] do
+      Req.Test.stub(__MODULE__, fn conn ->
+        Req.Test.json(Plug.Conn.put_status(conn, status), body)
+      end)
+
+      capture_io(:stderr, fn ->
+        output =
+          capture_io(fn ->
+            assert CLI.run(["ask", "decision", "s-1"], options(fn _ -> flunk("spooled") end)) ==
+                     code
+          end)
+
+        assert [id] =
+                 Regex.run(
+                   ~r/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/,
+                   output
+                 )
+
+        assert {:ok, _} = Ecto.UUID.cast(id)
       end)
     end
   end

@@ -17,7 +17,7 @@ foreman ask open_pr <ticket> --project <key> --head <branch> --sha <sha> \
 foreman wait <request-id> --timeout 60
 ```
 
-The CLI preserves file bytes and keeps never-fail behavior, including unreadable body files. No migration or dependency was added.
+The CLI preserves file bytes. Card commands now use the [named exit codes](bb-cli.md); an unreadable body file exits 2. No migration or dependency was added.
 
 ## Live run and browser evidence
 
