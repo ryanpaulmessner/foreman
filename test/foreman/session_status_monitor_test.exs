@@ -122,6 +122,154 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert Enum.count(commands, &("capture-pane" in &1)) == 1_000
   end
 
+  test "ten sessions over one hundred ticks read saved captures only once per session" do
+    for n <- 1..10, do: session("cost#{n}", %{pane_id: "%#{n}"})
+    parent = self()
+    handler = "capture-reads-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:foreman, :repo, :query],
+      fn _, _, meta, _ ->
+        if String.starts_with?(meta.query, "SELECT") and
+             String.contains?(meta.query, "FROM \"session_captures\"") do
+          send(parent, :capture_read)
+        end
+
+        if String.starts_with?(meta.query, "INSERT INTO \"session_captures\""),
+          do: send(parent, :capture_write)
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    Enum.reduce(1..100, %{}, fn tick, history ->
+      runner = fn _, args, _ ->
+        if "capture-pane" in args do
+          {"Working #{tick}", 0}
+        else
+          {Enum.map_join(1..10, "\n", fn n ->
+             "%#{n}\t@#{n}\twork\tcost#{n}\t1\t\t\t#{tick}\t1\t0\t0,0\t⠋ Working\tclaude"
+           end), 0}
+        end
+      end
+
+      Foreman.Sessions.reconcile(history, runner: runner, now: DateTime.add(@now, tick * 3))
+    end)
+
+    assert count_received(:capture_read) == 10
+    assert count_received(:capture_write) == 50
+  end
+
+  for {name, harness, command} <- [{"Pi", "pi", "pi"}, {"shell", "claude", "sh"}] do
+    test "a working #{name} over one hundred ticks captures only on the minute", _ do
+      row = session(unquote(name), %{harness: unquote(harness)})
+      parent = self()
+
+      Enum.reduce(1..100, %{}, fn tick, history ->
+        runner = fn _, args, _ ->
+          send(parent, {:tmux, args})
+
+          if "list-panes" in args,
+            do: {"%1\t@1\twork\tagent\t1\t\t\t#{tick}\t1\t0\t0,0\t\t#{unquote(command)}\n", 0},
+            else: {"screen #{tick}", 0}
+        end
+
+        Foreman.Sessions.reconcile(history, runner: runner, now: DateTime.add(@now, tick * 3))
+      end)
+
+      commands = calls()
+      assert Enum.count(commands, &("list-panes" in &1)) == 100
+      assert Enum.count(commands, &("capture-pane" in &1)) == 5
+      assert length(commands) == 105
+      assert AgentSessions.get(row.id).state == "working"
+      assert %{output: "screen 81"} = Foreman.SessionCaptures.get(row.id)
+    end
+  end
+
+  test "the monitor saves changed output at most once per minute, reusing status reads" do
+    row = session()
+    history = tick(%{}, "⠋ Example", "1", screen: "first")
+    assert %{output: "first", captured_at: @now} = Foreman.SessionCaptures.get(row.id)
+    assert length(calls()) == 2
+
+    history = tick(history, "⠋ Example", "2", screen: "second", now: DateTime.add(@now, 59))
+    assert %{output: "first"} = Foreman.SessionCaptures.get(row.id)
+    assert length(calls()) == 2
+
+    tick(history, "⠋ Example", "2", screen: "second", now: DateTime.add(@now, 60))
+    assert %{output: "second", reason: "poll"} = Foreman.SessionCaptures.get(row.id)
+    assert length(calls()) == 2
+  end
+
+  test "ten idle sessions for ten minutes cause no saves after their initial screen" do
+    screen = File.read!("test/fixtures/session_status/idle_after_turn.txt")
+
+    rows = for n <- 1..10, do: session("idle#{n}", %{pane_id: "%#{n}"})
+
+    runner = fn _, args, _ ->
+      if "capture-pane" in args do
+        {screen, 0}
+      else
+        {Enum.map_join(1..10, "\n", fn n ->
+           "%#{n}\t@#{n}\twork\tidle#{n}\t1\t\t\t1\t1\t0\t0,0\t✳ Example\tclaude"
+         end), 0}
+      end
+    end
+
+    history = Foreman.Sessions.reconcile(%{}, runner: runner, now: @now)
+    parent = self()
+    handler = "capture-writes-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:foreman, :repo, :query],
+      fn _, _, meta, _ ->
+        if String.starts_with?(meta.query, "INSERT INTO \"session_captures\""),
+          do: send(parent, :capture_write)
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    Enum.reduce(1..200, history, fn tick, history ->
+      Foreman.Sessions.reconcile(history, runner: runner, now: DateTime.add(@now, tick * 3))
+    end)
+
+    refute_received :capture_write
+    for row <- rows, do: assert(Foreman.SessionCaptures.get(row.id).captured_at == @now)
+  end
+
+  for source <- [:exit, :stop, :park] do
+    test "monitor cannot replace a #{source} screen" do
+      row = session()
+      history = tick(%{}, "⠋ Example", "1", screen: "first")
+      Foreman.SessionCaptures.save(row.id, "final", unquote(source), DateTime.add(@now, 30))
+      tick(history, "⠋ Example", "2", screen: "later", now: DateTime.add(@now, 60))
+      assert %{output: "final"} = Foreman.SessionCaptures.get(row.id)
+    end
+  end
+
+  test "a changed Pi screen observed during the limit is saved when the minute is up" do
+    row = session("pi", %{harness: "pi"})
+    history = tick(%{}, "Pi", "1", screen: "first")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    history = tick(history, "Pi", "2", screen: "second", now: DateTime.add(@now, 59))
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 0
+    tick(history, "Pi", "2", screen: "second", now: DateTime.add(@now, 60))
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    assert %{output: "second"} = Foreman.SessionCaptures.get(row.id)
+  end
+
+  test "a Pi session saves its screen without a status capture" do
+    row = session("pi", %{harness: "pi"})
+    tick(%{}, "Pi", "1", screen: "pi screen")
+    assert %{output: "pi screen"} = Foreman.SessionCaptures.get(row.id)
+    assert length(calls()) == 2
+  end
+
   test "a missing pane ends the session" do
     row = session()
     history = tick(%{}, "⠋ Example", "1")
@@ -207,6 +355,20 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert AgentSessions.get(row.id) == before
   end
 
+  test "a failed screen read does not stop Pi activity observation" do
+    row = session("pi", %{harness: "pi"})
+
+    runner = fn _, args, _ ->
+      if "list-panes" in args,
+        do: {"%1\t@1\twork\tpi\t1\t\t\t1\t1\t0\t0,0\tPi\tpi\n", 0},
+        else: {"unavailable", 1}
+    end
+
+    Foreman.Sessions.reconcile(%{}, runner: runner, now: @now)
+    assert AgentSessions.get(row.id).state == "working"
+    assert Foreman.SessionCaptures.get(row.id) == nil
+  end
+
   test "other programs keep the 120 second activity rule" do
     row = session("other", %{harness: nil})
     history = tick(%{}, "✳ Example", "1")
@@ -216,7 +378,7 @@ defmodule Foreman.SessionStatusMonitorTest do
     _history = tick(history, "✳ Example", "1", now: DateTime.add(@now, 120))
     assert AgentSessions.get(row.id).state == "idle"
     assert AgentSessions.get(row.id).status_signal == "activity"
-    refute Enum.any?(calls(), &("capture-pane" in &1))
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
   end
 
   test "a waiting report clears on the second conflicting screen read, not the third" do
@@ -318,6 +480,20 @@ defmodule Foreman.SessionStatusMonitorTest do
 
     rows = Repo.all(Foreman.PlanningSession)
     parent = self()
+    handler = "capture-transaction-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:foreman, :repo, :query],
+      fn _, _, meta, _ ->
+        if String.starts_with?(meta.query, "INSERT INTO \"session_captures\"") do
+          send(parent, {:capture_transaction, Repo.in_transaction?()})
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
 
     runner = fn _, args, _ ->
       send(parent, {:tmux, args})
@@ -346,6 +522,19 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert Enum.count(calls, &("list-windows" in &1)) == 2
     assert Enum.count(calls, &("list-panes" in &1)) == 2
     assert Enum.count(calls, &("capture-pane" in &1)) == 4
+    assert Enum.count(calls, &("display-message" in &1)) == 4
+    assert length(calls) == 12
+    assert_receive {:capture_transaction, false}
+    assert_receive {:capture_transaction, false}
+    refute_received {:capture_transaction, true}
+  end
+
+  defp count_received(message, count \\ 0) do
+    receive do
+      ^message -> count_received(message, count + 1)
+    after
+      0 -> count
+    end
   end
 
   defp calls(acc \\ []) do

@@ -129,6 +129,44 @@ defmodule Foreman.SessionResumeTest do
   defp on?(controls, control), do: List.keyfind(controls, control, 0) == {control, :on}
   defp names(controls), do: Enum.map(controls, &elem(&1, 0))
 
+  test "the resumed agent saves its exit screen before the press-enter line", ctx do
+    row = resumable_build(ctx, nil) |> ended()
+    assert {:ok, "%42"} = Foreman.SessionLaunch.resume(row, opts(ctx, []))
+    command = List.last(opened(calls()))
+    assert command =~ "foreman session capture"
+    [agent, after_capture] = String.split(command, "foreman session capture", parts: 2)
+    assert agent =~ "--session-id"
+    assert after_capture =~ "press enter"
+  end
+
+  test "the coordinator launch saves its screen before marking the agent ended", ctx do
+    parent = self()
+
+    run = fn _, args, _ ->
+      send(parent, {:tmux, args})
+      if "new-window" in args or "new-session" in args, do: {"@42\n", 0}, else: {"", 0}
+    end
+
+    planning = %{
+      project: "work",
+      ticket: "coordinator",
+      session_id: Ecto.UUID.generate(),
+      workdir: ctx.root
+    }
+
+    assert {:ok, _} =
+             Foreman.SessionTmux.launch(planning, "/orient",
+               runner: run,
+               executable: ctx.executables["claude"]
+             )
+
+    command = List.last(opened(calls()))
+    assert command =~ "foreman session capture"
+    [agent, after_capture] = String.split(command, "foreman session capture", parts: 2)
+    assert agent =~ "/orient"
+    assert after_capture =~ "@foreman-state ended"
+  end
+
   describe "controls/2: the dead rows of Decision 17" do
     test "a live session lists no dead control", ctx do
       row = resumable_build(ctx, nil)
