@@ -1,6 +1,6 @@
 # Sessions navigation: peek, keys and a go-to picker
 
-Status: draft, not approved. Draft epic: `draft:sessions-navigation` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group D. Spec 4b of the herdr comparison, the last one.
+Status: approved by Ryan on 2026-12-03 (card ed69a873). Draft epic: `draft:sessions-navigation` (project `foreman`). Source: `notes/2026-12-02-research-herdr-comparison.md`, group D. Spec 4b of the herdr comparison, the last one.
 
 ## Goal
 
