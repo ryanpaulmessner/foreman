@@ -1,0 +1,10 @@
+[
+  {"file":"tool_permission.txt","title_file":"tool_permission.title","claude_code_version":"2.1.335","rule_id":"tool_permission","negative":"quoted_idle.txt","pane":"capture:manual"},
+  {"file":"mcp_tool_permission.txt","title_file":"mcp_tool_permission.title","claude_code_version":"2.1.335","rule_id":"tool_permission","negative":"mcp_quoted_idle.txt","pane":"capture:mcp"},
+  {"file":"bash_permission.txt","title_file":"bash_permission.title","claude_code_version":"2.1.335","rule_id":"bash_permission","negative":"quoted_idle.txt","pane":"capture:manual"},
+  {"file":"question.txt","title_file":"question.title","claude_code_version":"2.1.335","rule_id":"question","negative":"quoted_idle.txt","pane":"capture:manual"},
+  {"file":"plan_approval.txt","title_file":"plan_approval.title","claude_code_version":"2.1.335","rule_id":"plan_approval","negative":"quoted_idle.txt","pane":"capture:manual"},
+  {"file":"mcp_input.txt","title_file":"mcp_input.title","claude_code_version":"2.1.335","rule_id":"mcp_input","negative":"mcp_quoted_idle.txt","pane":"capture:mcp"},
+  {"file":"quoted_idle.txt","title_file":"quoted_idle.title","claude_code_version":"2.1.335","rule_id":null,"pane":"capture:manual"},
+  {"file":"mcp_quoted_idle.txt","title_file":"mcp_quoted_idle.title","claude_code_version":"2.1.335","rule_id":null,"pane":"capture:mcp"}
+]

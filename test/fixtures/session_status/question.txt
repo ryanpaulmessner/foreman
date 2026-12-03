@@ -1,0 +1,40 @@
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with
+  /model.
+
+❯ Use the Write tool to create demo.txt containing hello. Do not use Bash.                                              
+
+⏺ Write(demo.txt)                                                                                                       
+  ⎿  Wrote 1 line to demo.txt                                                                                         
+      1 hello                                                                                                           
+            
+⏺ I created /private/tmp/status-decide/demo.txt containing hello, using the Write tool.                                 
+
+✻ Cogitated for 1s · done 11:29 AM                                                                                      
+
+❯ Use Bash to run: printf status-capture > bash-demo.txt. Do not use other tools.                                       
+
+⏺ Bash(printf status-capture > bash-demo.txt)                                                                           
+  ⎿  (No output)                                                                                            
+
+⏺ I ran the command with Bash, and it wrote status-capture to /private/tmp/status-decide/bash-demo.txt. It completed    
+  with no output.                                                                                           
+                                                                                                                        
+✻ Worked for 1s · done 11:29 AM                                                                                         
+
+❯ Use AskUserQuestion to ask which color I want, with exactly two options: Blue and Green. Do not choose for me.        
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Color                                                                                                                
+
+Which color do you want?
+
+❯ 1. Blue
+     Choose blue.                                                                                                       
+  2. Green                           
+     Choose green.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+
