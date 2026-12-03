@@ -55,7 +55,8 @@ defmodule Foreman.CLIExampleCheck do
     tokens
     |> Enum.chunk_by(fn {token, _} -> token in ["\n", ";", "|", "&", "(", ")"] end)
     |> Enum.flat_map(fn chunk ->
-      {prefix, rest} = Enum.split_while(chunk, fn {token, _} -> token != "foreman" end)
+      {prefix, rest} =
+        Enum.split_while(chunk, fn {token, _} -> token not in ["foreman", "./foreman"] end)
 
       case {command_prefix?(prefix), rest} do
         {true, [_foreman | args]} -> [args]

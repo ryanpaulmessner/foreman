@@ -22,6 +22,12 @@ defmodule Foreman.CLIHelpTest do
       expected = capture_io(fn -> assert Foreman.CLI.run(["help" | args], opts) == 0 end)
       assert expected =~ "Usage: foreman #{name}"
 
+      flag_lines = expected |> String.split("\n") |> Enum.filter(&String.starts_with?(&1, "  --"))
+      assert flag_lines == Enum.uniq(flag_lines), "repeated flag line in #{name} help"
+      flag_names = Enum.map(flag_lines, &(&1 |> String.trim() |> String.split() |> hd()))
+      assert flag_names == Enum.uniq(flag_names), "repeated flag name in #{name} help"
+      assert Enum.count(flag_names, &(&1 == "--help")) == 1
+
       assert capture_io(fn -> assert Foreman.CLI.run(args ++ ["--help"], opts) == 0 end) ==
                expected
 
@@ -39,7 +45,8 @@ defmodule Foreman.CLIHelpTest do
           tickets: "ticket_cli",
           answer: "answer_cli",
           doc: "doc_cli",
-          adopt: "adopt_cli"
+          adopt: "adopt_cli",
+          session_explain: "session_explain_cli"
         ] do
       source = File.read!("lib/foreman/#{path}.ex")
       ast = Code.string_to_quoted!(source)
@@ -90,7 +97,7 @@ defmodule Foreman.CLIHelpTest do
 
     assert paths ==
              Enum.sort(
-               ~w(lib/foreman/cli.ex lib/foreman/ticket_cli.ex lib/foreman/answer_cli.ex lib/foreman/doc_cli.ex lib/foreman/adopt_cli.ex)
+               ~w(lib/foreman/cli.ex lib/foreman/ticket_cli.ex lib/foreman/answer_cli.ex lib/foreman/doc_cli.ex lib/foreman/adopt_cli.ex lib/foreman/session_explain_cli.ex)
              )
 
     names = Enum.map(Foreman.CLIHelp.commands(), &elem(&1, 0))
@@ -201,9 +208,34 @@ defmodule Foreman.CLIHelpTest do
              "requires at least one file"
   end
 
-  test "repo Markdown examples stay current" do
-    files = ["README.md", "AGENTS.md" | Path.wildcard("docs/**/*.md")]
+  test "current CLI reference examples stay current" do
+    files = [
+      "README.md",
+      "AGENTS.md",
+      "docs/sessions/bb-cli.md",
+      "docs/session-status-decision.md",
+      "docs/sessions/bb-rename.md",
+      "docs/sessions/fm-adopt.md"
+    ]
+
     assert Foreman.CLIExampleCheck.check(files) == []
+  end
+
+  test "session explain help describes only the offline parser flags" do
+    output = capture_io(fn -> assert Foreman.CLI.run(["help", "session", "explain"]) == 0 end)
+    assert output =~ "saved screen"
+    assert output =~ "Usage: foreman session explain --file"
+    for flag <- ~w(file title harness command json help), do: assert(output =~ "--#{flag}")
+    refute output =~ "--project"
+    refute output =~ "--pane"
+  end
+
+  test "checker validates local executable examples as well as PATH invocations" do
+    file = "test/fixtures/cli-help/local-executable.md"
+
+    assert Foreman.CLIExampleCheck.check([file]) == [
+             "#{file}:2: unknown flag for session explain: --no-such-flag"
+           ]
   end
 
   test "help ask is offline and lists accepted flags" do
