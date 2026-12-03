@@ -468,6 +468,8 @@ defmodule Foreman.AgentSessions do
   @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
   def observe_status(observed, decision, events, activity, at) do
     transaction(fn ->
+      if observed.project, do: Foreman.SessionWaiting.lock(observed.project)
+
       case locked(observed.id) do
         %AgentSession{ended_at: nil} = row
         when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
@@ -479,6 +481,10 @@ defmodule Foreman.AgentSessions do
             end)
 
           stored = SessionLifecycle.dump(state)
+
+          if decision.signal != :report and decision.status != :waiting do
+            Foreman.SessionWaiting.clear_report(row)
+          end
 
           attrs = %{
             state: stored,

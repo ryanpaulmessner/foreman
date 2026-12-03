@@ -25,6 +25,59 @@ defmodule Foreman.CLITransportTest do
     :ok
   end
 
+  test "FOREMAN_SESSION reaches the registered pane build through the API" do
+    old = System.get_env("FOREMAN_SESSION")
+    System.put_env("FOREMAN_SESSION", "report-pane-build")
+
+    on_exit(fn ->
+      if old,
+        do: System.put_env("FOREMAN_SESSION", old),
+        else: System.delete_env("FOREMAN_SESSION")
+    end)
+
+    {200, %{id: id}} =
+      Foreman.AgentCommands.execute(%{
+        "action" => "session_register",
+        "name" => "report-pane-build",
+        "pane" => "%22",
+        "workdir" => "/tmp/build",
+        "harness" => "pi"
+      })
+
+    Req.Test.stub(__MODULE__, fn conn -> ForemanWeb.Endpoint.call(conn, []) end)
+
+    output =
+      capture_io(fn ->
+        assert CLI.run(~w(session report --state idle --seq 1 --json),
+                 url: "http://127.0.0.1:1",
+                 req_options: [plug: {Req.Test, __MODULE__}]
+               ) == 0
+      end)
+
+    assert %{"id" => ^id, "state" => "idle"} = Jason.decode!(output)
+    assert Foreman.AgentSessions.get(id).report_seq == 1
+  end
+
+  test "an unavailable session report returns fast without a spool write" do
+    Req.Test.stub(__MODULE__, fn conn -> Req.Test.transport_error(conn, :econnrefused) end)
+    before = Repo.aggregate("spooled_events", :count)
+    started = System.monotonic_time(:millisecond)
+
+    output =
+      capture_io(fn ->
+        assert CLI.run(~w(session report --state idle --seq 1 --json),
+                 session: "pane-build",
+                 url: "http://127.0.0.1:1",
+                 req_options: [plug: {Req.Test, __MODULE__}],
+                 database: Repo.config()
+               ) == 0
+      end)
+
+    assert Jason.decode!(output)["warning"] =~ "not queued"
+    assert System.monotonic_time(:millisecond) - started < 3_000
+    assert Repo.aggregate("spooled_events", :count) == before
+  end
+
   test "every CLI write verb reaches the API, including drafts and cross-repo links" do
     # Run outside any checkout: this repo now has tickets/, which would route ticket verbs to files.
     outside = Path.join(System.tmp_dir!(), "cli-outside-#{System.unique_integer([:positive])}")
