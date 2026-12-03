@@ -32,6 +32,11 @@ defmodule Foreman.AgentSession do
     # The monitor's last pane-activity fingerprint and when it last changed.
     field :output_mark, :string
     field :output_at, :utc_datetime_usec
+    field :report_state, :string
+    field :report_seq, :integer
+    field :report_at, :utc_datetime_usec
+    field :status_signal, :string
+    field :status_rule, :string
     field :started_at, :utc_datetime_usec
     field :last_seen_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec

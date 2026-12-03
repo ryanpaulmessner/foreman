@@ -100,6 +100,28 @@ defmodule ForemanWeb.SessionLiveTest do
     )
   end
 
+  for signal <- [nil, "activity", "title", "rule", "report", "screen"] do
+    test "output age is shown only for activity evidence: #{inspect(signal)}", %{conn: conn} do
+      row = agent_session(name: "evidence", kind: "epic_coordinator")
+      {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
+
+      row
+      |> Ecto.Changeset.change(
+        status_signal: unquote(signal),
+        output_at: DateTime.add(DateTime.utc_now(), -120)
+      )
+      |> Foreman.Repo.update!()
+
+      {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+
+      if unquote(signal) in [nil, "activity"] do
+        assert has_element?(view, "#session-state-second", "output")
+      else
+        refute has_element?(view, "#session-state-second", "output")
+      end
+    end
+  end
+
   test "working session opens Recent output and Details keeps the attach command", %{conn: conn} do
     row = agent_session(name: "page-build", pane_id: "%8", branch: "feat/session")
     {:ok, view, _} = live(conn, "/sessions/#{row.id}")

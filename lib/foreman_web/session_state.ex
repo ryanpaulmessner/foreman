@@ -73,6 +73,9 @@ defmodule ForemanWeb.SessionState do
       view.label == "Ended" and not facts[:resumable] ->
         second(view, {(view.second || "Ended") <> " · cannot resume", view.at})
 
+      view.label == "Working" and facts[:status_signal] not in [nil, "activity"] ->
+        if is_nil(round), do: view, else: second(view, {"Round #{round}", nil})
+
       # Coordinators have no review rounds (fm-9mm.21): the detail page passes nil.
       view.label == "Working" and is_nil(round) ->
         second(view, since("output ", facts[:output_at], now))

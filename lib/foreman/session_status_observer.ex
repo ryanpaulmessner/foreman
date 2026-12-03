@@ -1,0 +1,205 @@
+defmodule Foreman.SessionStatusObserver do
+  @moduledoc "Monitor-owned screen cache and confirmation history. No history is written per tick."
+  alias Foreman.{AgentSessions, PaneCapture, SessionStatus, SessionStatusConfirmation}
+
+  def observe(row, pane, history, opts) do
+    now = Keyword.get(opts, :now) || DateTime.utc_now()
+    key = {row.id, row.tmux_server, row.pane_id, row.started_at}
+    previous = Map.get(history, key, %{})
+    mark = AgentSessions.pane_mark(pane)
+    title = Map.get(pane, :title, "")
+    command = Map.get(pane, :command, "")
+    activity = activity(previous, row, mark, now)
+    title_at = if previous[:title] == title, do: previous.title_at, else: now
+
+    input = %{
+      harness: row.harness,
+      title: title,
+      command: command,
+      screen: "",
+      report: nil,
+      activity: %{mark: mark, at: seconds(activity.at)},
+      title_changed_at: seconds(title_at),
+      now: seconds(now)
+    }
+
+    candidate = SessionStatus.decide(input)
+    capture_key = mark
+
+    with {:ok, screen} <- screen(row, pane, input, candidate, previous, capture_key, opts) do
+      report = report(row)
+
+      report =
+        if report && previous[:report_seq] == report.seq &&
+             previous[:report_confirmation] == :confirmed,
+           do: nil,
+           else: report
+
+      candidate = SessionStatus.decide(%{input | screen: screen, report: report})
+      current = Map.merge(previous, %{title: title, title_at: title_at, activity: activity})
+
+      current = Map.merge(current, %{capture_key: capture_key, screen: screen})
+
+      {idle, _} =
+        SessionStatusConfirmation.step(
+          Map.get(previous, :idle, :empty),
+          if(candidate.status == :idle, do: :match, else: :reset),
+          %{}
+        )
+
+      waiting_kind =
+        case row.state do
+          "waiting.permission" -> :permission
+          "waiting.question" -> :question
+          _ -> nil
+        end
+
+      absent? =
+        not is_nil(waiting_kind) and
+          not (candidate.status == :waiting and candidate.kind == waiting_kind)
+
+      {absent, _} =
+        SessionStatusConfirmation.step(
+          Map.get(previous, :absent, :empty),
+          if(absent?, do: :match, else: :reset),
+          %{}
+        )
+
+      {candidate, current} = confirm_report(candidate, report, current)
+      current = Map.merge(current, %{idle: idle, absent: absent, decision: candidate.status})
+
+      clear =
+        case {waiting_kind, absent} do
+          {:permission, :confirmed} -> [:prompt_cleared]
+          {:question, :confirmed} -> [:last_card_closed]
+          _ -> []
+        end
+
+      events =
+        cond do
+          absent? and absent != :confirmed ->
+            []
+
+          candidate.status == :working ->
+            clear ++ [:output_changed]
+
+          candidate.status == :waiting ->
+            clear ++ [waiting_event(candidate.kind)]
+
+          idle == :confirmed or candidate.signal == :activity ->
+            start = if row.state == "starting", do: [:output_changed], else: []
+            clear ++ start ++ [:quiet]
+
+          true ->
+            clear
+        end
+
+      if events != [] do
+        AgentSessions.observe_status(row, candidate, events, activity, now)
+      end
+
+      Map.put(history, key, current)
+    else
+      {:error, _} -> history
+    end
+  end
+
+  defp waiting_event(:permission), do: :permission_prompt
+  defp waiting_event(:usage_limit), do: :usage_limit
+  defp waiting_event(_), do: :asked
+
+  defp report(%{
+         harness: harness,
+         report_state: state,
+         report_seq: seq,
+         report_at: %DateTime{} = at
+       })
+       when harness in ["claude", "pi"] and not is_nil(seq) do
+    case state do
+      "working" -> %{state: :working, kind: nil, seq: seq, at: seconds(at)}
+      "idle" -> %{state: :idle, kind: nil, seq: seq, at: seconds(at)}
+      "waiting.permission" -> %{state: :waiting, kind: :permission, seq: seq, at: seconds(at)}
+      "waiting.question" -> %{state: :waiting, kind: :question, seq: seq, at: seconds(at)}
+      "waiting.usage_limit" -> %{state: :waiting, kind: :usage_limit, seq: seq, at: seconds(at)}
+      _ -> nil
+    end
+  end
+
+  defp report(_), do: nil
+
+  defp confirm_report(candidate, nil, current), do: {candidate, current}
+
+  defp confirm_report(candidate, report, current) do
+    conflict = {report.seq, candidate.status, candidate.kind}
+
+    prior =
+      if current[:conflict] == conflict,
+        do: Map.get(current, :report_confirmation, :empty),
+        else: :empty
+
+    differs? = {candidate.status, candidate.kind} != {report.state, report.kind}
+
+    {confirmation, _} =
+      SessionStatusConfirmation.step(prior, if(differs?, do: :match, else: :reset), %{})
+
+    current =
+      Map.merge(current, %{
+        conflict: conflict,
+        report_seq: report.seq,
+        report_confirmation: confirmation
+      })
+
+    if confirmation == :confirmed do
+      {candidate, current}
+    else
+      {%{
+         status: report.state,
+         kind: report.kind,
+         signal: :report,
+         rule_id: nil,
+         matched_lines: []
+       }, current}
+    end
+  end
+
+  defp activity(%{activity: %{mark: mark} = activity}, _row, mark, _now), do: activity
+
+  defp activity(previous, row, mark, now) do
+    at =
+      if previous == %{} and row.output_mark == mark and row.output_at,
+        do: row.output_at,
+        else: now
+
+    %{mark: mark, at: at}
+  end
+
+  defp screen(row, pane, input, candidate, previous, key, opts) do
+    cond do
+      input.harness != "claude" or (candidate.signal == :activity and shell?(input.command)) ->
+        {:ok, ""}
+
+      previous[:capture_key] == key and confirmed_rest?(previous) ->
+        {:ok, previous.screen}
+
+      true ->
+        target = PaneCapture.target(row)
+        target = %{target | target: Map.get(pane, :pane) || target.target}
+        target = if opts[:socket], do: %{target | socket: opts[:socket]}, else: target
+        PaneCapture.read(target, opts)
+    end
+  end
+
+  defp confirmed_rest?(previous) do
+    (previous[:decision] == :waiting or
+       (previous[:decision] == :idle and previous[:idle] == :confirmed)) and
+      previous[:absent] != :once and previous[:report_confirmation] != :once
+  end
+
+  defp shell?(command),
+    do:
+      Path.basename(command)
+      |> String.trim_leading("-")
+      |> then(&(&1 in ~w(sh bash zsh fish dash ksh tcsh csh nu pwsh powershell ash)))
+
+  defp seconds(at), do: DateTime.to_unix(at, :microsecond) / 1_000_000
+end
