@@ -93,6 +93,12 @@ defmodule Foreman.CLI do
 
   def run(args, opts \\ []) do
     cond do
+      "--help" in Enum.take_while(args, &(&1 != "--")) ->
+        Foreman.CLIHelp.run(help_command(args))
+
+      List.first(args) == "help" ->
+        Foreman.CLIHelp.run(tl(args))
+
       Enum.take(args, 2) == ["session", "explain"] ->
         Foreman.SessionExplainCLI.run(Enum.drop(args, 2))
 
@@ -118,6 +124,15 @@ defmodule Foreman.CLI do
     _ -> warn(args, "foreman unavailable; agent may continue")
   catch
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
+  end
+
+  defp help_command(args) do
+    args = List.delete(args, "--help")
+
+    Foreman.CLIHelp.commands()
+    |> Enum.map(fn {name, _, _, _} -> String.split(name) end)
+    |> Enum.filter(&(Enum.take(args, length(&1)) == &1))
+    |> Enum.max_by(&length/1, fn -> Enum.take(args, 1) end)
   end
 
   defp session_hook([event, id | args], opts) do

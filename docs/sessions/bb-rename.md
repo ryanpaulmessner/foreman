@@ -45,7 +45,7 @@ mix escript.build
 Generated escript foreman with MIX_ENV=dev
 
 _build/prod/rel/foreman/bin/foreman version
-foreman 0.1.0
+# output: foreman 0.1.0
 ```
 
 The overwrite build refreshed the packaged favicon after its accessibility label was added. The first asset attempt, before application compilation, could not resolve the generated colocated-hooks bundle. Following the README's compile-before-assets sequence passed.
