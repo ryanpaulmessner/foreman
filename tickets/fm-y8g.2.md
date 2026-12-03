@@ -2,7 +2,7 @@
 id: fm-y8g.2
 title: "Confirm a slow ask with the same request id"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-y8g
 blocked_by: ["fm-y8g.1"]
