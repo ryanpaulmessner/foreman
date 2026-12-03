@@ -2,6 +2,10 @@ defmodule Foreman.DeliveryMachineTest do
   use ExUnit.Case, async: true
 
   for {state, event, next, effects} <- [
+        {:confirming, :accepted, :finished, [reply: :saved]},
+        {:confirming, :refused, :finished, [reply: :refused]},
+        {:confirming, :conflict, :finished, [reply: :out_of_order]},
+        {:confirming, :budget_ended, :spooling_after_timeout, [persist: :request]},
         {:sending, :not_queued, :finished, [reply: :unavailable]},
         {:sending, :conflict, :finished, [reply: :out_of_order]},
         {:sending, :refused, :finished, [reply: :refused]},
@@ -15,6 +19,24 @@ defmodule Foreman.DeliveryMachineTest do
     test "#{state} / #{event} ends #{next} with #{inspect(effects)}" do
       assert Foreman.DeliveryMachine.step(unquote(state), unquote(event), %{}) ==
                {unquote(next), unquote(effects)}
+    end
+  end
+
+  test "confirmed timeout resends instead of spooling" do
+    assert Foreman.DeliveryMachine.step(:sending, :timed_out, %{confirmed: true}) ==
+             {:confirming, [confirm: :request]}
+  end
+
+  for {state, events} <- [
+        {:confirming, [:not_sent, :timed_out, :not_queued, :saved, :failed]},
+        {:sending, [:budget_ended]},
+        {:spooling_after_timeout, [:accepted, :refused, :conflict, :budget_ended]},
+        {:finished, [:accepted, :refused, :conflict, :timed_out, :budget_ended, :saved, :failed]}
+      ],
+      event <- events do
+    test "#{state} rejects #{event}" do
+      assert Foreman.DeliveryMachine.step(unquote(state), unquote(event), %{confirmed: true}) ==
+               {:error, {:invalid, unquote(state), unquote(event)}}
     end
   end
 

@@ -10,7 +10,12 @@ stateDiagram-v2
     sending --> finished: refused / reply(refused)
     sending --> finished: not_queued / reply(unavailable)
     sending --> spooling_not_reached: not_sent / persist(request)
+    sending --> confirming: timed_out [confirmed?] / confirm(request)
     sending --> spooling_after_timeout: timed_out / persist(request)
+    confirming --> finished: accepted / reply(saved)
+    confirming --> finished: refused / reply(refused)
+    confirming --> finished: conflict / reply(out_of_order)
+    confirming --> spooling_after_timeout: budget_ended / persist(request)
     spooling_not_reached --> finished: saved / reply(queued)
     spooling_not_reached --> finished: failed / reply(not_saved)
     spooling_after_timeout --> finished: saved / reply(unknown)
@@ -24,15 +29,27 @@ stateDiagram-v2
 | sending | refused | -> finished | reply(refused) |
 | sending | not_queued | -> finished | reply(unavailable) |
 | sending | not_sent | -> spooling_not_reached | persist(request) |
+| sending | timed_out [confirmed?] | -> confirming | confirm(request) |
 | sending | timed_out | -> spooling_after_timeout | persist(request) |
+| sending | budget_ended | invalid |  |
 | sending | saved | invalid |  |
 | sending | failed | invalid |  |
+| confirming | accepted | -> finished | reply(saved) |
+| confirming | conflict | -> finished | reply(out_of_order) |
+| confirming | refused | -> finished | reply(refused) |
+| confirming | not_queued | invalid |  |
+| confirming | not_sent | invalid |  |
+| confirming | timed_out | invalid |  |
+| confirming | budget_ended | -> spooling_after_timeout | persist(request) |
+| confirming | saved | invalid |  |
+| confirming | failed | invalid |  |
 | spooling_not_reached | accepted | invalid |  |
 | spooling_not_reached | conflict | invalid |  |
 | spooling_not_reached | refused | invalid |  |
 | spooling_not_reached | not_queued | invalid |  |
 | spooling_not_reached | not_sent | invalid |  |
 | spooling_not_reached | timed_out | invalid |  |
+| spooling_not_reached | budget_ended | invalid |  |
 | spooling_not_reached | saved | -> finished | reply(queued) |
 | spooling_not_reached | failed | -> finished | reply(not_saved) |
 | spooling_after_timeout | accepted | invalid |  |
@@ -41,6 +58,7 @@ stateDiagram-v2
 | spooling_after_timeout | not_queued | invalid |  |
 | spooling_after_timeout | not_sent | invalid |  |
 | spooling_after_timeout | timed_out | invalid |  |
+| spooling_after_timeout | budget_ended | invalid |  |
 | spooling_after_timeout | saved | -> finished | reply(unknown) |
 | spooling_after_timeout | failed | -> finished | reply(unknown) |
 | finished | accepted | invalid |  |
@@ -49,5 +67,6 @@ stateDiagram-v2
 | finished | not_queued | invalid |  |
 | finished | not_sent | invalid |  |
 | finished | timed_out | invalid |  |
+| finished | budget_ended | invalid |  |
 | finished | saved | invalid |  |
 | finished | failed | invalid |  |

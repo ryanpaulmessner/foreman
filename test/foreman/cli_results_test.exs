@@ -364,5 +364,14 @@ defmodule Foreman.CLIResultsTest do
       "request_id" => Ecto.UUID.generate()
     }
 
-  defp options(spool), do: [req_options: [plug: {Req.Test, __MODULE__}], spool: spool]
+  defp options(spool) do
+    clock = :atomics.new(1, [])
+
+    [
+      req_options: [plug: {Req.Test, __MODULE__}],
+      spool: spool,
+      clock: fn -> :atomics.get(clock, 1) end,
+      sleep: fn ms -> :atomics.add(clock, 1, ms) end
+    ]
+  end
 end
