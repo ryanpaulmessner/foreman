@@ -2,7 +2,7 @@
 id: fm-w7e.3
 title: "A card for a prompt the board sees on screen"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: ["fm-w7e.2"]
