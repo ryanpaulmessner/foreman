@@ -1,7 +1,7 @@
 defmodule Foreman.QueuedNoteMonitor do
   @moduledoc """
-  Worker-side timer for `Foreman.QueuedNotes.run/1`: every 3 s it types notes that wait
-  for a busy coordinator once that coordinator's prompt is idle (fm-9mm.23).
+  Recovers interrupted messages at worker startup, then checks the queue every 3 s.
+  `Foreman.QueuedNotes.run/1` owns claims, typing results and deadlines.
   """
   use GenServer
   require Logger
@@ -12,6 +12,7 @@ defmodule Foreman.QueuedNoteMonitor do
 
   @impl true
   def init(opts) do
+    Foreman.QueuedNotes.recover(opts)
     interval = Keyword.get(opts, :interval, @interval)
     Process.send_after(self(), :tick, interval)
     {:ok, %{interval: interval, opts: Keyword.delete(opts, :interval)}}

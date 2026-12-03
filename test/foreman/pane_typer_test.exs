@@ -276,7 +276,9 @@ defmodule Foreman.PaneTyperTest do
 
     fn
       ["capture-pane" | _] ->
-        Agent.get_and_update(agent, fn [screen | rest] -> {{:ok, screen}, rest} end)
+        Agent.get_and_update(agent, fn [screen | rest] ->
+          {{:ok, screen}, if(rest == [], do: [screen], else: rest)}
+        end)
 
       ["send-keys" | _] = args ->
         send(owner, {:keys, args})

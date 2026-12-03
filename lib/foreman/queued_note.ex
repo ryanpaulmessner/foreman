@@ -1,74 +1,122 @@
 defmodule Foreman.QueuedNote do
-  @moduledoc """
-  One note the board types into a coordinator's pane when the coordinator was busy:
-  the R9 answer to an ended build's card or a Relaunch build note (fm-9mm.23). The note
-  is bound to one coordinator row and is typed at most once.
-
-  - `queued`: the note waits. A `tick` (the note monitor's check) claims it only while
-    its coordinator row is live; an ended coordinator leaves it waiting, and it is never
-    sent to another session.
-  - `sending`: the claim is saved before any key is typed, so a crash cannot type the
-    note twice. The attempt's result is the next event: `typed` (text and Enter went in),
-    `not_idle` (the prompt was busy or held unsent text; nothing was typed) or
-    `typing_failed` (tmux failed after typing began: the text may be in the pane).
-    A `tick` that finds an attempt older than `stale_after/0` seconds (the board stopped
-    mid-attempt) fails it.
-  - `sent`, `failed`, `withdrawn` (you stopped a waiting note) are final.
-
-  Tick payload: `%{now, coordinator_live, claimed_at}`.
-  """
+  @moduledoc "A durable pane message. Only refusal before any key permits another attempt."
   use Foreman.Fsm
 
-  @stale_after 60
+  def stale_after, do: 60
 
-  @doc "Seconds after which an unfinished attempt counts as lost."
-  def stale_after, do: @stale_after
+  initial(:waiting)
+  state(:waiting)
+  state(:typing)
+  state(:entered)
+  state(:sent_started)
+  state(:sent_not_started)
+  state(:not_entered)
+  state(:expired)
+  state(:cancelled)
+  state(:session_ended)
+  state(:failed_while_typing)
 
-  initial(:queued)
-  state(:queued)
-  state(:sending)
-  state(:sent)
-  state(:failed)
-  state(:withdrawn)
-  group(:done, [:sent, :failed, :withdrawn])
+  group(:done, [
+    :sent_started,
+    :sent_not_started,
+    :not_entered,
+    :expired,
+    :cancelled,
+    :session_ended,
+    :failed_while_typing
+  ])
+
   event(:tick, source: :observed)
-  event(:typed, source: :observed)
-  event(:not_idle, source: :observed)
-  event(:typing_failed, source: :observed)
+  event(:entered, source: :observed)
+  event(:refused, source: :observed)
+  event(:not_entered, source: :observed)
+  event(:failed_while_typing, source: :observed)
+  event(:started, source: :observed)
+  event(:restart, source: :observed)
   event(:withdraw)
   effects([:save, :type])
-  guard(:coordinator_live?)
+  guard(:expired?)
+  guard(:card_closed?)
+  guard(:ended?)
+  guard(:ready?)
   guard(:stale?)
+  guard(:start_timeout?)
+  guard(:started_in_time?)
 
   transition(:tick,
-    from: :queued,
-    to: :sending,
-    guard: :coordinator_live?,
-    do: [save: :claim, type: :note]
+    from: :waiting,
+    to: :cancelled,
+    guard: :card_closed?,
+    do: [save: :card_closed]
   )
 
-  transition(:tick, from: :sending, to: :failed, guard: :stale?, do: [save: :lost])
+  transition(:tick, from: :waiting, to: :expired, guard: :expired?, do: [save: :expired])
+
+  transition(:tick,
+    from: :waiting,
+    to: :session_ended,
+    guard: :ended?,
+    do: [save: :session_ended]
+  )
+
+  transition(:tick, from: :waiting, to: :typing, guard: :ready?, do: [save: :claim, type: :note])
+  transition(:tick, from: :typing, to: :failed_while_typing, guard: :stale?, do: [save: :lost])
+
+  transition(:tick,
+    from: :entered,
+    to: :sent_not_started,
+    guard: :start_timeout?,
+    do: [save: :sent_not_started]
+  )
+
   ignore(:tick, from: :any)
-  transition(:typed, from: :sending, to: :sent, do: [save: :sent])
-  transition(:not_idle, from: :sending, to: :queued, do: [save: :release])
-  transition(:typing_failed, from: :sending, to: :failed, do: [save: :failed])
-  invalid([:typed, :not_idle, :typing_failed], from: [:queued, :sent, :failed, :withdrawn])
-  transition(:withdraw, from: :queued, to: :withdrawn, do: [save: :withdrawn])
-  invalid(:withdraw, from: [:sending, :sent, :failed, :withdrawn])
+  transition(:entered, from: :typing, to: :entered, do: [save: :entered])
+  transition(:refused, from: :typing, to: :waiting, do: [save: :release])
+  transition(:not_entered, from: :typing, to: :not_entered, do: [save: :not_entered])
 
-  def coordinator_live?(_, %{coordinator_live: live}), do: live == true
-  def coordinator_live?(_, _), do: false
+  transition(:failed_while_typing,
+    from: :typing,
+    to: :failed_while_typing,
+    do: [save: :typing_failed]
+  )
 
-  def stale?(_, %{now: %DateTime{} = now, claimed_at: %DateTime{} = at}),
-    do: DateTime.diff(now, at, :second) > @stale_after
+  transition(:started,
+    from: :entered,
+    to: :sent_started,
+    guard: :started_in_time?,
+    do: [save: :sent_started]
+  )
+
+  ignore(:started, from: :any)
+  transition(:restart, from: :typing, to: :failed_while_typing, do: [save: :lost])
+  transition(:restart, from: :entered, to: :sent_not_started, do: [save: :sent_not_started])
+  ignore(:restart, from: :any)
+  transition(:withdraw, from: :waiting, to: :cancelled, do: [save: :withdrawn])
+  invalid([:entered, :refused, :not_entered, :failed_while_typing, :withdraw], from: :any)
+
+  def expired?(_, %{now: now, hold_until: %DateTime{} = at}), do: DateTime.compare(now, at) != :lt
+  def expired?(_, _), do: false
+  def card_closed?(_, data), do: Map.get(data, :card_closed, false)
+  def ended?(_, data), do: data[:live] == false and data[:kind] not in ["answer", "relaunch"]
+  def ready?(_, data), do: data[:live] == true and data[:ready] == true
+
+  def stale?(_, %{now: now, claimed_at: %DateTime{} = at}),
+    do: DateTime.diff(now, at, :millisecond) >= 60_000
 
   def stale?(_, _), do: false
 
-  @doc "The machine state stored as `text`."
+  def start_timeout?(_, %{now: now, entered_at: %DateTime{} = at}),
+    do: DateTime.diff(now, at, :millisecond) >= 10_000
+
+  def start_timeout?(_, _), do: false
+
+  def started_in_time?(_, %{now: now, entered_at: %DateTime{} = at}),
+    do: DateTime.diff(now, at, :millisecond) in 0..10_000
+
+  def started_in_time?(_, _), do: false
+
   def load(text) do
-    case Enum.find(__fsm__(:states), &(to_string(&1) == text)) do
-      nil -> raise ArgumentError, "unknown queued note state #{inspect(text)}"
-      state -> state
-    end
+    Enum.find(__fsm__(:states), &(to_string(&1) == text)) ||
+      raise ArgumentError, "unknown queued note state #{inspect(text)}"
   end
 end
