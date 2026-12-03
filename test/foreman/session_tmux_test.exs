@@ -314,7 +314,9 @@ defmodule Foreman.SessionTmuxTest do
   end
 
   # The window's activity time feeds the lifecycle observer; these tests check liveness.
-  defp without_activity({:ok, %{} = seen}), do: {:ok, Map.delete(seen, :activity)}
+  defp without_activity({:ok, %{} = seen}),
+    do: {:ok, Map.drop(seen, [:activity, :title, :command, :pane])}
+
   defp without_activity(other), do: other
 
   defp eventually(fun, attempts \\ 100)

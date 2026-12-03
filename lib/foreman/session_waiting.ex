@@ -253,18 +253,21 @@ defmodule Foreman.SessionWaiting do
 
   defp on_target(_, _, _), do: {:error, :window_gone}
 
-  def reconcile_external do
+  def reconcile_external(opts \\ []) do
     Repo.all(from r in Request, where: r.kind == "session_waiting" and r.state == "pending")
     |> Enum.filter(&(&1.facts["target"] == "external"))
     |> Enum.each(fn request ->
       transaction(fn ->
         lock(request.repo_key)
 
-        case SessionTmux.external_target(request.facts["window"]) do
+        case SessionTmux.external_target(request.facts["window"], opts) do
           {:ok, facts} ->
             if Map.take(facts, ~w(pane pid snapshot)) !=
                  Map.take(request.facts, ~w(pane pid snapshot)),
                do: supersede_unquestioned(request, "session_resumed")
+
+          {:error, :tmux_unavailable} ->
+            :ok
 
           _ ->
             supersede_unquestioned(request, "window_gone")

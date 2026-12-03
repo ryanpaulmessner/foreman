@@ -37,8 +37,22 @@ without ANSI CSI codes or blank lines.
 
 A stale report lets this function return a screen candidate. The monitor must
 retain the reported status until two reads give a conflicting screen answer.
-The monitor also owns two-read idle confirmation. This ticket does not wire
-those decisions into the monitor.
+`Foreman.SessionMonitor` keeps this history between calls to
+`Foreman.Sessions.reconcile/2`. `SessionStatusConfirmation` confirms idle, an
+absent prompt, and a conflicting report answer. Activity-only fallback keeps its
+120-second threshold. Read errors preserve history; ended sessions lose their
+cache entries.
+
+The monitor stores `status_signal` (`report`, `title`, `rule`, or `activity`) and
+`status_rule` (the matched rule id, otherwise null) with lifecycle changes.
+`report_state`, `report_seq`, and `report_at` are nullable and reserved for report
+ingestion. Stored report states are `working`, `idle`, `waiting.permission`,
+`waiting.question`, and `waiting.usage_limit`; the suffix supplies the decision
+function's kind. No report endpoint is added here.
+
+Screen caches and activity times stay in monitor memory between status changes.
+A monitor restart starts new confirmation reads. The row's output mark and time
+are saved only with a status or evidence change, not for every output byte.
 
 ## Rules
 
