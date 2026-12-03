@@ -29,3 +29,4 @@ Acceptance:
 
 ## Notes
 - 2026-11-18 claude: 2026-11-18: corrected work-44n (Ryan approved card 85bc3415) with abandon, revive, coordinator commit 1037e89 (events 3844-3846). #690 was not re-linked. The sync also did not re-link the already-open #683, because it emits only on snapshot changes; the unlink fix should re-link the ticket's open PRs.
+- 2026-12-03 claude: 2026-12-03: seen again. The body of PR 39 (fm-w7e.1) named fm-w7e.2 in a sentence ('no caller until fm-w7e.2'). When PR 39 merged, the board moved fm-w7e.2 to 'merged' while its build was still running, and then refused that build's report event. A mention in prose must not link a PR to a ticket.
