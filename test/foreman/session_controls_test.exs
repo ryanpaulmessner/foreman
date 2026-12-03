@@ -291,7 +291,7 @@ defmodule Foreman.SessionControlsTest do
       on_exit(fn -> File.rm_rf(dir) end)
 
       reader = fn name ->
-        "printf '───\\n❯ \\n───\\n'; read line; printf '%s' \"$line\" > #{dir}/#{name}.txt; tmux wait-for -S #{name}-#{socket}; sleep 30"
+        "exec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} #{dir}/#{name}.txt #{socket} ready-#{name} #{name}-#{socket}"
       end
 
       tmux = fn args -> System.cmd("tmux", ["-L", socket, "-f", "/dev/null" | args]) end
@@ -307,6 +307,8 @@ defmodule Foreman.SessionControlsTest do
           ~w(split-window -d -t proj:epic -P -F #{"\#{pane_id}"} -c #{dir}) ++ [reader.("build")]
         )
 
+      {_, 0} = tmux.(["wait-for", "ready-coord"])
+      {_, 0} = tmux.(["wait-for", "ready-build"])
       Application.put_env(:foreman, :external_tmux_socket, socket)
       on_exit(fn -> Application.delete_env(:foreman, :external_tmux_socket) end)
 

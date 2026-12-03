@@ -153,7 +153,13 @@ defmodule Foreman.SessionWaiting do
                   end
 
                 "external" ->
-                  SessionTmux.continue_external(request.facts)
+                  harness =
+                    case Foreman.RequestSource.for_request(request) do
+                      %{harness: harness} -> harness
+                      _ -> "claude"
+                    end
+
+                  SessionTmux.continue_external(request.facts, harness: harness)
 
                 _ ->
                   {:error, :invalid_window}

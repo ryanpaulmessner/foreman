@@ -56,7 +56,7 @@ defmodule Foreman.CoordinatorNoteTest do
 
     File.write!(
       script,
-      "printf '───\\n❯\\n───\\n'\ntmux -L #{socket} wait-for -S ready\nIFS= read -r line\nprintf '%s' \"$line\" > '#{output}'\ntmux -L #{socket} wait-for -S received\nread rest\n"
+      "exec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} '#{output}' #{socket} ready received\n"
     )
 
     {pane, 0} =
@@ -86,6 +86,8 @@ defmodule Foreman.CoordinatorNoteTest do
         "workdir" => dir,
         "harness" => "claude"
       })
+
+    idle_rows()
 
     command = %{
       "action" => "coordinator_note",
@@ -145,9 +147,11 @@ defmodule Foreman.CoordinatorNoteTest do
       end
     end
 
+    idle_rows()
+
     assert {:ok, result} =
              Foreman.CoordinatorNote.send("claude", "source", "Note",
-               runner: runner,
+               runner: Foreman.TestPromptBox.wrap(runner),
                key_delay: 0
              )
 
@@ -211,9 +215,11 @@ defmodule Foreman.CoordinatorNoteTest do
       end
     end
 
+    idle_rows()
+
     assert {:ok, result} =
              Foreman.CoordinatorNote.send("claude", "source", "Use a test partition",
-               runner: runner,
+               runner: Foreman.TestPromptBox.wrap(runner),
                key_delay: 0
              )
 
@@ -222,7 +228,7 @@ defmodule Foreman.CoordinatorNoteTest do
     assert Enum.sort(Enum.map(result.skipped, & &1.reason)) ==
              ~w(already_delivered prompt_busy session_ended window_gone)
 
-    assert_receive {:typed, "%1", "[foreman note from source] Use a test partition"}
+    assert typed_text("%1") == "[foreman note from source] Use a test partition"
     assert_receive {:enter, "%1"}
     refute_receive {:typed, _, _}
     refute_receive {:enter, _}
@@ -261,10 +267,15 @@ defmodule Foreman.CoordinatorNoteTest do
       end
     end
 
-    assert :ok =
-             Foreman.CoordinatorNote.send_to("owner", "Review s-1", runner: runner, key_delay: 0)
+    idle_rows()
 
-    assert_receive {:typed, "%1", "[foreman note from board] Review s-1"}
+    assert :ok =
+             Foreman.CoordinatorNote.send_to("owner", "Review s-1",
+               runner: Foreman.TestPromptBox.wrap(runner),
+               key_delay: 0
+             )
+
+    assert typed_text("%1") == "[foreman note from board] Review s-1"
     refute_receive {:typed, _, _}
 
     assert {:error, :session_ended} =
@@ -272,6 +283,24 @@ defmodule Foreman.CoordinatorNoteTest do
 
     assert {:error, :not_registered} =
              Foreman.CoordinatorNote.send_to("nobody", "x", runner: runner, key_delay: 0)
+  end
+
+  defp typed_text(pane) do
+    receive do
+      {:typed, ^pane, text} -> text <> typed_text(pane)
+    after
+      0 -> ""
+    end
+  end
+
+  defp idle_rows do
+    Repo.update_all(from(s in Foreman.AgentSession, where: is_nil(s.ended_at)),
+      set: [state: "idle"]
+    )
+
+    Repo.update_all(from(s in Foreman.AgentSession, where: s.name in ["busy", "pi-5"]),
+      set: [state: "working"]
+    )
   end
 
   test "notes are looked up by session row: the live pane, or a board coordinator's window" do

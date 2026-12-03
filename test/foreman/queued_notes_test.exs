@@ -13,7 +13,7 @@ defmodule Foreman.QueuedNotesTest do
   @idle "───\n❯ \n───\n"
 
   setup do
-    {:ok, screen} = Agent.start_link(fn -> @busy end)
+    screen = start_supervised!({Agent, fn -> @busy end})
     test = self()
 
     runner = fn "tmux", args, _ ->
@@ -26,7 +26,7 @@ defmodule Foreman.QueuedNotesTest do
       end
     end
 
-    opts = [runner: runner, key_delay: 0]
+    opts = [runner: Foreman.TestPromptBox.wrap(runner), key_delay: 0, chunk_delay: 0]
     Application.put_env(:foreman, :session_controls_tmux, opts)
 
     on_exit(fn ->
@@ -71,15 +71,29 @@ defmodule Foreman.QueuedNotesTest do
         )
       )
 
-  defp screen(ctx, text), do: Agent.update(ctx.screen, fn _ -> text end)
+  defp screen(ctx, text) do
+    Agent.update(ctx.screen, fn _ -> text end)
+    import Ecto.Query
+    state = if text == @busy, do: "working", else: "idle"
+
+    Repo.update_all(from(s in Foreman.AgentSession, where: is_nil(s.ended_at)),
+      set: [state: state]
+    )
+  end
 
   # The text typed with `send-keys -l` since the last call, with its pane.
   defp typed do
+    typed_chunks()
+    |> Enum.chunk_by(&elem(&1, 0))
+    |> Enum.map(fn [{pane, _} | _] = chunks -> {pane, Enum.map_join(chunks, &elem(&1, 1))} end)
+  end
+
+  defp typed_chunks do
     receive do
       {:tmux, args} ->
         case args do
-          [_, _, _, "send-keys", "-t", pane, "-l", "--", text] -> [{pane, text} | typed()]
-          _ -> typed()
+          [_, _, _, "send-keys", "-t", pane, "-l", "--", text] -> [{pane, text} | typed_chunks()]
+          _ -> typed_chunks()
         end
     after
       0 -> []

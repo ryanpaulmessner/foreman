@@ -14,7 +14,7 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
   @idle "───\n❯ \n───\n"
 
   setup do
-    {:ok, screen} = Agent.start_link(fn -> @busy end)
+    screen = start_supervised!({Agent, fn -> @busy end})
     test = self()
 
     runner = fn "tmux", args, _ ->
@@ -26,7 +26,12 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
       end
     end
 
-    Application.put_env(:foreman, :session_controls_tmux, runner: runner, key_delay: 0)
+    Application.put_env(:foreman, :session_controls_tmux,
+      runner: Foreman.TestPromptBox.wrap(runner),
+      key_delay: 0,
+      chunk_delay: 0
+    )
+
     # Result lines that expire tell the test instead of waiting 10 s.
     Application.put_env(:foreman, :card_line_timer, fn _, message, _ ->
       send(test, {:card_line_timer, message})
@@ -64,7 +69,13 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     %{request: request, build: AgentSessions.end_session(build), screen: screen}
   end
 
-  defp idle(ctx), do: Agent.update(ctx.screen, fn _ -> @idle end)
+  defp idle(ctx) do
+    Agent.update(ctx.screen, fn _ -> @idle end)
+
+    AgentSessions.live_by_name("fm-epic")
+    |> Ecto.Changeset.change(state: "idle")
+    |> Foreman.Repo.update!()
+  end
 
   defp answer(view, r) do
     view
