@@ -26,7 +26,7 @@ defmodule Foreman.CardMessagesTest do
       if old = Foreman.AgentSessions.live_by_name("build"),
         do: Foreman.AgentSessions.end_session(old)
 
-      asked_by(r, agent_session(name: "build", pane_id: "%42", harness: harness))
+      asked_by(r, idle(agent_session(name: "build", pane_id: "%42", harness: harness)))
 
       parent = self()
 
@@ -51,11 +51,16 @@ defmodule Foreman.CardMessagesTest do
         end
       end
 
-      assert {:ok, message} = CardMessages.ask(r.id, "Why?", runner: runner, key_delay: 0)
+      assert {:ok, message} =
+               CardMessages.ask(r.id, "Why?",
+                 runner: Foreman.TestPromptBox.wrap(runner),
+                 key_delay: 0,
+                 chunk_delay: 0
+               )
+
       assert message.author == "ryan"
       assert message.body == "Why?"
-      assert_receive {:typed, text}
-      assert text == "[card question #{r.id}] Why?"
+      assert typed_text() == "[card question #{r.id}] Why?"
       assert_receive :entered
       assert Requests.get(r.id).state == "pending"
     end
@@ -76,7 +81,8 @@ defmodule Foreman.CardMessagesTest do
       })
 
     r = r |> Ecto.Changeset.change(session: session.session_id) |> Repo.update!()
-    asked_by(r, Foreman.AgentSessions.sync_planning(session))
+    asked_by(r, idle(Foreman.AgentSessions.sync_planning(session)))
+    owner = self()
 
     runner = fn _, args, _ ->
       assert Enum.take(args, 6) == ["-u", "-N", "-L", "foreman", "-f", "/dev/null"]
@@ -92,7 +98,7 @@ defmodule Foreman.CardMessagesTest do
           {"───\n❯\n───", 0}
 
         ["send-keys", "-t", "%42", "-l", "--", text] ->
-          assert text == "[card question #{r.id}] Why?"
+          send(owner, {:typed, text})
           {"", 0}
 
         ["send-keys", "-t", "%42", "Enter"] ->
@@ -100,7 +106,14 @@ defmodule Foreman.CardMessagesTest do
       end
     end
 
-    assert {:ok, _} = CardMessages.ask(r.id, "Why?", runner: runner, key_delay: 0)
+    assert {:ok, _} =
+             CardMessages.ask(r.id, "Why?",
+               runner: Foreman.TestPromptBox.wrap(runner),
+               key_delay: 0,
+               chunk_delay: 0
+             )
+
+    assert typed_text() == "[card question #{r.id}] Why?"
     assert Requests.get(r.id).state == "pending"
   end
 
@@ -135,7 +148,7 @@ defmodule Foreman.CardMessagesTest do
   end
 
   test "Pi refuses a draft even when prior output contains an empty box", %{request: r} do
-    asked_by(r, agent_session(name: "build", pane_id: "%42", harness: "pi"))
+    asked_by(r, idle(agent_session(name: "build", pane_id: "%42", harness: "pi")))
 
     runner = fn _, args, _ ->
       case Enum.drop(args, 3) do
@@ -153,7 +166,7 @@ defmodule Foreman.CardMessagesTest do
   test "unknown, gone and busy sessions store no question", %{request: r} do
     assert {:error, :source_unknown} = CardMessages.ask(r.id, "Why?")
 
-    asked_by(r, agent_session(name: "build", pane_id: "%42", harness: "claude"))
+    asked_by(r, idle(agent_session(name: "build", pane_id: "%42", harness: "claude")))
 
     assert {:error, :window_gone} =
              CardMessages.ask(r.id, "Why?", runner: fn _, _, _ -> {"", 0} end)
@@ -168,6 +181,16 @@ defmodule Foreman.CardMessagesTest do
     assert {:error, :prompt_busy} = CardMessages.ask(r.id, "Why?", runner: runner)
     assert CardMessages.list(r.id) == []
     assert Requests.get(r.id).state == "pending"
+  end
+
+  defp idle(row), do: row |> Ecto.Changeset.change(state: "idle") |> Repo.update!()
+
+  defp typed_text do
+    receive do
+      {:typed, text} -> text <> typed_text()
+    after
+      0 -> ""
+    end
   end
 
   test "new session questions deduplicate alongside an open card thread", %{request: r} do

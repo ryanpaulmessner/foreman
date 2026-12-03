@@ -226,6 +226,13 @@ defmodule Foreman.SessionLifecycle do
   def load(nil), do: :none
   def load(text) when is_binary(text), do: Map.fetch!(@loaded, text)
 
+  @doc "The reason saved when an accepted event ends a live session."
+  def end_reason(:stop), do: "stopped"
+  def end_reason(event) when event in [:park, :idle_timeout], do: "parked"
+  def end_reason(:pane_gone), do: "pane_gone"
+  def end_reason(:exited), do: "exited"
+  def end_reason(_), do: nil
+
   def stored, do: Map.values(@stored)
   def live?(state), do: state in __fsm__(:groups).live
 end

@@ -1,7 +1,7 @@
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const {execFileSync, spawn} = require('node:child_process');
+const {execFileSync, spawnSync, spawn} = require('node:child_process');
 const out = 'docs/acceptance/fm-mergereq';
 const base = 'http://127.0.0.1:4785';
 const env = {...process.env, FOREMAN_URL: base};
@@ -13,9 +13,11 @@ function control(command) {
   assert(['reset','move','fail','retarget-fail','drain','read'].includes(command));
   sql(`SELECT pg_notify('merge_acceptance','${command}')`);
 }
-function cli(args) {
-  const text = execFileSync('./foreman', args, {env, encoding:'utf8'}).trim();
-  transcript.push({args, output: text});
+function cli(args, expected = 0) {
+  const result = spawnSync('./foreman', args, {env, encoding:'utf8'});
+  assert.equal(result.status, expected, result.stderr);
+  const text = result.stdout.trim();
+  transcript.push({args, output: text, exit: result.status});
   return text;
 }
 function wait(id) {
@@ -62,7 +64,7 @@ function wait(id) {
     await page.locator('#merge-confirm[data-open=true]').waitFor();
     await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(()=>{}))));
     assert.equal(sql('SELECT count(*) FROM oban_jobs'),'0');
-    assert.equal(JSON.parse(cli(['wait',id,'--timeout','0'])).state,'pending');
+    assert.equal(JSON.parse(cli(['wait',id,'--timeout','0'], 9)).state,'pending');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
     await page.screenshot({path:`${out}/confirm-${width}-${theme}.png`,fullPage:true,animations:'disabled'});
     await page.click('#merge-confirm-cancel');

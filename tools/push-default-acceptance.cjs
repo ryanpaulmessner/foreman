@@ -1,14 +1,16 @@
 // Requires tools/push-acceptance.exs and an explicitly authorized fixture commit in the scratch clone.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
+const {execFileSync, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const out = 'docs/acceptance/fm-push';
 const env = {...process.env, FOREMAN_URL: 'http://127.0.0.1:4773', FOREMAN_ACTOR: 'pi', FOREMAN_SESSION: 'fm-push'};
 const transcript = [];
-function cli(args) {
-  const output = execFileSync('./foreman', args, {env, encoding: 'utf8'}).trim();
-  transcript.push({args, output, exit: 0});
+function cli(args, expected = 0) {
+  const result = spawnSync('./foreman', args, {env, encoding: 'utf8'});
+  assert.equal(result.status, expected, result.stderr);
+  const output = result.stdout.trim();
+  transcript.push({args, output, exit: result.status});
   fs.writeFileSync(`${out}/default-transcript.json`, JSON.stringify(transcript, null, 2) + '\n');
   return output;
 }
@@ -38,7 +40,7 @@ function remote() {
     assert.equal(result.outcome.result.sha, sha);
     const after = remote();
     assert.equal(after.sha, sha);
-    assert.match(cli(args.map(arg => arg === 'push-2' ? 'push-e.1' : arg)), /epic_default_branch/);
+    assert.match(cli(args.map(arg => arg === 'push-2' ? 'push-e.1' : arg), 4), /epic_default_branch/);
     await page.locator('#recent-outcomes summary').click();
     await page.screenshot({path: `${out}/default-advanced.png`, fullPage: true, animations: 'disabled'});
     assert.deepEqual(errors, []);

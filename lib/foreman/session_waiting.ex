@@ -246,7 +246,13 @@ defmodule Foreman.SessionWaiting do
                   end
 
                 "external" ->
-                  continue_external(request, opts)
+                  harness =
+                    case Foreman.RequestSource.for_request(request) do
+                      %{harness: harness} -> harness
+                      _ -> "claude"
+                    end
+
+                  continue_external(request, Keyword.put(opts, :harness, harness))
 
                 _ ->
                   {:error, :invalid_window}

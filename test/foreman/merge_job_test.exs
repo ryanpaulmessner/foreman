@@ -59,6 +59,182 @@ defmodule Foreman.MergeJobTest do
     end)
   end
 
+  test "a new approval retries a failed merge at the same head", %{snapshot: snapshot, fake: fake} do
+    row = enqueue(snapshot)
+    MergeJob.run(row.id, Foreman.Test.ReadOnlyForge, [])
+    assert %{state: "failed"} = Merge.get(row.id)
+
+    retry = enqueue(snapshot)
+    assert retry.state == "merging"
+
+    jobs =
+      Repo.all(from j in Oban.Job, where: j.worker == "Foreman.Merge.MergeJob", order_by: j.id)
+
+    assert length(jobs) == 2
+
+    for {key, value} <- [forge_adapter: Foreman.Forge.Fake, forge_options: [server: fake]] do
+      previous = Application.fetch_env(:foreman, key)
+      Application.put_env(:foreman, key, value)
+
+      on_exit(fn ->
+        case previous do
+          {:ok, old} -> Application.put_env(:foreman, key, old)
+          :error -> Application.delete_env(:foreman, key)
+        end
+      end)
+    end
+
+    assert :ok = MergeJob.perform(List.last(jobs))
+    assert %{state: "retargeting", merge_sha: "merge-confirmed"} = Merge.get(retry.id)
+    retarget = Repo.one!(from j in Oban.Job, where: j.worker == "Foreman.Merge.RetargetJob")
+    assert :ok = RetargetJob.perform(retarget)
+    assert %{state: "merged", merge_sha: "merge-confirmed"} = Merge.get(retry.id)
+  end
+
+  test "concurrent approvals create only one retry job", %{snapshot: snapshot} do
+    remote = "owner/retry-race"
+    {:ok, facts} = Merge.prepare(snapshot, 5)
+    unboxed = fn fun -> Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun) end
+
+    on_exit(fn ->
+      unboxed.(fn ->
+        ids = Repo.all(from a in Merge.Record, where: a.remote == ^remote, select: a.id)
+
+        for id <- ids do
+          Repo.delete_all(
+            from j in Oban.Job, where: fragment("?->>'action_id' = ?", j.args, ^to_string(id))
+          )
+        end
+
+        Repo.delete_all(from a in Merge.Record, where: a.remote == ^remote)
+      end)
+    end)
+
+    row =
+      unboxed.(fn ->
+        {:ok, row} = Merge.enqueue("retry-race", remote, facts)
+        MergeJob.run(row.id, Foreman.Test.ReadOnlyForge, [])
+        row
+      end)
+
+    supervisor = start_supervised!(Task.Supervisor)
+    parent = self()
+
+    tasks =
+      for _ <- 1..2 do
+        Task.Supervisor.async_nolink(supervisor, fn ->
+          send(parent, {:ready, self()})
+
+          receive do
+            :go -> unboxed.(fn -> Merge.enqueue("retry-race", remote, facts) end)
+          end
+        end)
+      end
+
+    for _ <- tasks do
+      assert_receive {:ready, pid}
+      send(pid, :go)
+    end
+
+    for task <- tasks do
+      assert {:ok, %{state: "merging", attempt: 2}} = Task.await(task)
+    end
+
+    assert unboxed.(fn ->
+             Repo.aggregate(
+               from(j in Oban.Job,
+                 where: fragment("?->>'action_id' = ?", j.args, ^to_string(row.id))
+               ),
+               :count
+             )
+           end) == 2
+  end
+
+  test "unknown mergeability is polled before merging", %{snapshot: snapshot, fake: fake} do
+    row = enqueue(snapshot)
+    Agent.update(fake, &put_in(&1, ["change_requests", Access.at(0), "mergeable"], "unknown"))
+
+    sleep = fn 5_000 ->
+      send(self(), :polled)
+      Agent.update(fake, fn _ -> snapshot end)
+    end
+
+    assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake, sleep: sleep)
+    assert %{state: "retargeting", merge_sha: "merge-confirmed"} = Merge.get(row.id)
+    assert_received :polled
+  end
+
+  test "unknown mergeability stops after thirty seconds of waits", %{
+    snapshot: snapshot,
+    fake: fake
+  } do
+    row = enqueue(snapshot)
+    Agent.update(fake, &put_in(&1, ["change_requests", Access.at(0), "mergeable"], "unknown"))
+    sleep = fn ms -> send(self(), {:wait, ms}) end
+    assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake, sleep: sleep)
+    assert %{state: "failed", error: "not_mergeable", merge_sha: nil} = Merge.get(row.id)
+    for _ <- 1..6, do: assert_received({:wait, 5_000})
+    refute_received {:wait, _}
+    {:ok, actual} = Foreman.Forge.Fake.list("owner/repo", server: fake)
+    assert hd(actual["change_requests"])["state"] == "open"
+  end
+
+  test "a head moved during polling is never merged", %{snapshot: snapshot, fake: fake} do
+    row = enqueue(snapshot)
+    Agent.update(fake, &put_in(&1, ["change_requests", Access.at(0), "mergeable"], "unknown"))
+
+    sleep = fn _ ->
+      Agent.update(fake, &put_in(&1, ["change_requests", Access.at(0), "head_sha"], "moved"))
+    end
+
+    assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake, sleep: sleep)
+    assert %{state: "failed", error: "head_moved", merge_sha: nil} = Merge.get(row.id)
+  end
+
+  test "merging and merged approvals do not enqueue a second job", %{
+    snapshot: snapshot,
+    fake: fake
+  } do
+    row = enqueue(snapshot)
+    assert enqueue(snapshot).id == row.id
+    assert Repo.aggregate(Oban.Job, :count) == 1
+    MergeJob.run(row.id, Foreman.Forge.Fake, server: fake)
+    assert enqueue(snapshot).id == row.id
+    assert Repo.aggregate(Oban.Job, :count) == 2
+    RetargetJob.run(row.id, Foreman.Forge.Fake, server: fake)
+    assert enqueue(snapshot).id == row.id
+    assert Repo.aggregate(Oban.Job, :count) == 2
+  end
+
+  test "an old job and its completion cannot affect a new attempt", %{
+    snapshot: snapshot,
+    fake: fake
+  } do
+    row = enqueue(snapshot)
+    old = Merge.claim(row.id, :merge)
+    Merge.advance(old, :merge_failed, Foreman.Forge.Fake.capabilities(), error: "not_mergeable")
+    Repo.update_all(Oban.Job, set: [state: "completed"])
+    retry = enqueue(snapshot)
+    assert retry.state == "merging"
+    assert %{state: "merging"} = Merge.reconcile(retry)
+    assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake)
+    assert %{state: "merging", claimed_at: nil} = Merge.get(row.id)
+    Merge.advance(old, :merge_ok, Foreman.Forge.Fake.capabilities(), merge_sha: "stale")
+    assert %{state: "merging", merge_sha: nil} = Merge.get(row.id)
+    MergeJob.run(row.id, Foreman.Forge.Fake, [server: fake], retry.attempt)
+    RetargetJob.run(row.id, Foreman.Forge.Fake, [server: fake], retry.attempt)
+    assert %{state: "merged", merge_sha: "merge-confirmed"} = Merge.get(row.id)
+  end
+
+  test "a failed retarget never permits another merge", %{snapshot: snapshot, fake: fake} do
+    row = enqueue(snapshot)
+    MergeJob.run(row.id, Foreman.Forge.Fake, server: fake)
+    Agent.update(fake, &Map.put(&1, "retarget_error", true))
+    RetargetJob.run(row.id, Foreman.Forge.Fake, server: fake)
+    assert %{state: "failed", merge_sha: "merge-confirmed"} = enqueue(snapshot)
+    assert Repo.aggregate(Oban.Job, :count) == 2
+  end
+
   test "approved merge automatically queues the child retarget", %{
     snapshot: snapshot,
     fake: fake
@@ -266,7 +442,7 @@ defmodule Foreman.MergeJobTest do
         put_in(snapshot, ["change_requests", Access.at(0), field], value)
       end)
 
-      assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake)
+      assert :ok = MergeJob.run(row.id, Foreman.Forge.Fake, server: fake, sleep: fn _ -> :ok end)
       assert %{state: "failed", error: ^reason, merge_sha: nil} = Merge.get(row.id)
     end
 

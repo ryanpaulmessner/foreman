@@ -72,16 +72,52 @@ defmodule Foreman.Merge do
               from a in Record,
                 where:
                   a.remote == ^remote and a.number == ^attrs.number and
-                    a.head_sha == ^attrs.head_sha
+                    a.head_sha == ^attrs.head_sha,
+                lock: "FOR UPDATE"
             )
 
-          if count == 1, do: %{action_id: row.id} |> MergeJob.new() |> Oban.insert!()
-          row
+          cond do
+            count == 1 ->
+              enqueue_merge(row)
+              row
+
+            row.state == "failed" ->
+              retry_data = Map.put(data(facts, caps), :merge_sha, row.merge_sha)
+
+              case Action.step(:failed, :retry, retry_data) do
+                {:merging, _} ->
+                  row =
+                    row
+                    |> Ecto.Changeset.change(
+                      state: "merging",
+                      facts: facts,
+                      repo_key: key,
+                      error: nil,
+                      claimed_at: nil,
+                      retarget_claimed_at: nil,
+                      attempt: row.attempt + 1
+                    )
+                    |> Repo.update!()
+
+                  enqueue_merge(row)
+                  row
+
+                _ ->
+                  row
+              end
+
+            true ->
+              row
+          end
         end)
 
       _ ->
         {:error, :read_only}
     end
+  end
+
+  defp enqueue_merge(row) do
+    %{action_id: row.id, attempt: row.attempt} |> MergeJob.new() |> Oban.insert!()
   end
 
   def get(id), do: Repo.get(Record, id)
@@ -117,7 +153,8 @@ defmodule Foreman.Merge do
         from j in Oban.Job,
           where:
             j.worker == ^worker and fragment("?->>'action_id' = ?", j.args, ^id) and
-              j.state in ["discarded", "cancelled", "completed"]
+              j.state in ["discarded", "cancelled", "completed"] and
+              fragment("COALESCE((?->>'attempt')::integer, 1) = ?", j.args, ^row.attempt)
       )
 
     claimed_at = if state == "merging", do: row.claimed_at, else: row.retarget_claimed_at
@@ -135,7 +172,7 @@ defmodule Foreman.Merge do
 
   # A committed compare-and-set precedes IO. Replayed jobs never resend a write,
   # even after a worker crash or an ambiguous transport result.
-  def claim(id, phase) when phase in [:merge, :retarget] do
+  def claim(id, phase, attempt \\ 1) when phase in [:merge, :retarget] do
     {state, field} =
       if phase == :merge,
         do: {"merging", :claimed_at},
@@ -143,7 +180,11 @@ defmodule Foreman.Merge do
 
     {count, _} =
       Repo.update_all(
-        from(a in Record, where: a.id == ^id and a.state == ^state and is_nil(field(a, ^field))),
+        from(a in Record,
+          where:
+            a.id == ^id and a.state == ^state and a.attempt == ^attempt and
+              is_nil(field(a, ^field))
+        ),
         set: [{field, DateTime.utc_now()}]
       )
 
@@ -163,13 +204,16 @@ defmodule Foreman.Merge do
           else: updates
 
       {changed, _} =
-        Repo.update_all(from(a in Record, where: a.id == ^row.id and a.state == ^row.state),
+        Repo.update_all(
+          from(a in Record,
+            where: a.id == ^row.id and a.state == ^row.state and a.attempt == ^row.attempt
+          ),
           set: updates
         )
 
       if changed == 1 do
         if effects == [enqueue: :retarget],
-          do: %{action_id: row.id} |> RetargetJob.new() |> Oban.insert!()
+          do: %{action_id: row.id, attempt: row.attempt} |> RetargetJob.new() |> Oban.insert!()
 
         Foreman.Events.broadcast(:merge_changed, row.repo_key)
       end

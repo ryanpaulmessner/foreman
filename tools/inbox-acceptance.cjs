@@ -1,15 +1,17 @@
 // Start tools/inbox-acceptance.exs; inherit FOREMAN_TOKEN_FILE; NODE_PATH=<Playwright modules> node this-file.
 const {chromium} = require('playwright');
-const {execFileSync, spawn} = require('node:child_process');
+const {spawnSync, spawn} = require('node:child_process');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const out = 'docs/acceptance/bb-inbox';
 fs.mkdirSync(out, {recursive: true});
 const env = {...process.env, FOREMAN_URL: 'http://127.0.0.1:4771', FOREMAN_ACTOR: 'pi', FOREMAN_SESSION: 'bb-inbox'};
 const transcript = [];
-function board(args) {
-  const output = execFileSync('./foreman', args, {env, encoding: 'utf8'}).trim();
-  transcript.push({command: `foreman ${args.join(' ')}`, output, exit: 0});
+function board(args, expected = 0) {
+  const result = spawnSync('./foreman', args, {env, encoding: 'utf8'});
+  assert.equal(result.status, expected, result.stderr);
+  const output = result.stdout.trim();
+  transcript.push({command: `foreman ${args.join(' ')}`, output, exit: result.status});
   return output;
 }
 function wait(id) {
@@ -43,7 +45,7 @@ function wait(id) {
     await page.locator(`#request-${id}`).waitFor();
     await other.waitForFunction(() => document.title === '(1) foreman');
     assert.equal(await other.locator('#needs-you-count').innerText(), '1');
-    const timeout = JSON.parse(board(['wait', id, '--timeout', '0']));
+    const timeout = JSON.parse(board(['wait', id, '--timeout', '0'], 9));
     assert.equal(timeout.state, 'pending');
     const answerWait = wait(id);
     await page.locator(`#option-${id}-1`).check();

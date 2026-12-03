@@ -118,25 +118,25 @@ defmodule Foreman.SessionTmux do
   end
 
   def continue_external(facts, opts \\ []) do
+    check = fn ->
+      with {:ok, current} <- external_target(facts["window"], opts),
+           true <-
+             Map.take(current, ~w(pane pid snapshot)) == Map.take(facts, ~w(pane pid snapshot)) do
+        :ok
+      else
+        _ -> {:error, :invalid_window}
+      end
+    end
+
     with :ok <- Foreman.Preview.allow_external_write(),
-         {:ok, current} <- external_target(facts["window"], opts),
-         true <-
-           Map.take(current, ~w(pane pid snapshot)) == Map.take(facts, ~w(pane pid snapshot)),
-         {:ok, _} <-
-           external_cmd(
-             [
-               "send-keys",
-               "-t",
-               facts["pane"],
-               "-l",
-               "continue",
-               ";",
-               "send-keys",
-               "-t",
-               facts["pane"],
-               "Enter"
-             ],
-             opts
+         :ok <-
+           guarded_line(
+             external_socket(opts),
+             facts["pane"],
+             Keyword.get(opts, :harness, "claude"),
+             "continue",
+             &external_cmd(&1, opts),
+             Keyword.put(opts, :before_type, check)
            ) do
       :ok
     else
@@ -164,14 +164,20 @@ defmodule Foreman.SessionTmux do
   def answer_session(session, question, choice, opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write(),
          {:ok, pane} <- session_pane(session, opts),
-         do: answer(pane, question, choice, &cmd(&1, opts), opts)
+         do:
+           Foreman.PaneTyper.with_lock(socket(opts), pane, fn ->
+             answer(pane, question, choice, &cmd(&1, opts), opts)
+           end)
   end
 
   def answer_external(facts, question, choice, opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write(),
          {:ok, current} <- external_pane(facts, opts) do
       if Map.take(current, ~w(pane pid)) == Map.take(facts, ~w(pane pid)),
-        do: answer(facts["pane"], question, choice, &external_cmd(&1, opts), opts),
+        do:
+          Foreman.PaneTyper.with_lock(external_socket(opts), facts["pane"], fn ->
+            answer(facts["pane"], question, choice, &external_cmd(&1, opts), opts)
+          end),
         else: {:error, :prompt_changed}
     end
   end
@@ -180,7 +186,7 @@ defmodule Foreman.SessionTmux do
   def reply_session(session, text, opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write(),
          {:ok, pane} <- session_pane(session, opts),
-         do: type_reply(pane, text, &cmd(&1, opts), opts)
+         do: reply(socket(opts), pane, text, &cmd(&1, opts), opts, &prompt_idle/2)
   end
 
   def reply_external(facts, text, opts \\ []) do
@@ -188,7 +194,7 @@ defmodule Foreman.SessionTmux do
          {:ok, current} <- external_pane(facts, opts) do
       if Map.take(current, ~w(pane pid)) == Map.take(facts, ~w(pane pid)) do
         check = if opts[:harness] == "pi", do: &pi_prompt/2, else: &prompt_idle/2
-        type_reply(facts["pane"], text, &external_cmd(&1, opts), opts, check)
+        reply(external_socket(opts), facts["pane"], text, &external_cmd(&1, opts), opts, check)
       else
         {:error, :window_gone}
       end
@@ -204,10 +210,16 @@ defmodule Foreman.SessionTmux do
 
     with :ok <- Foreman.Preview.allow_external_write(),
          {:ok, pane} <- Foreman.RequestSource.pane(source, opts) do
-      case source.harness do
-        "claude" -> prompt_idle(pane, run)
-        "pi" -> pi_prompt(pane, run)
-        _ -> {:error, :prompt_busy}
+      if Map.has_key?(source, :agent_session_id) do
+        if source_idle?(source) and Foreman.PaneTyper.empty?(pane, source.harness, run),
+          do: :ok,
+          else: {:error, :prompt_busy}
+      else
+        case source.harness do
+          "claude" -> prompt_idle(pane, run)
+          "pi" -> pi_prompt(pane, run)
+          _ -> {:error, :prompt_busy}
+        end
       end
     end
   end
@@ -216,16 +228,39 @@ defmodule Foreman.SessionTmux do
     run = if source.server == :board, do: &cmd(&1, opts), else: &external_cmd(&1, opts)
 
     with :ok <- Foreman.Preview.allow_external_write(),
-         {:ok, pane} <- Foreman.RequestSource.pane(source, opts) do
-      case source.harness do
-        "claude" -> type_reply(pane, text, run, opts)
-        "pi" -> type_reply(pane, text, run, opts, &pi_prompt/2)
-        _ -> {:error, :prompt_busy}
-      end
+         {:ok, pane} <- Foreman.RequestSource.pane(source, opts),
+         {:ok, text} <- Foreman.ChatPrompt.typed(text) do
+      socket = if source.server == :board, do: socket(opts), else: external_socket(opts)
+
+      guarded_line(
+        socket,
+        pane,
+        source.harness,
+        text,
+        run,
+        source_checks(opts, source, pane, run)
+      )
     end
   end
 
-  defp pi_prompt(pane, run) do
+  defp source_idle?(%{agent_session_id: id}) do
+    case Foreman.AgentSessions.get(id) do
+      %{state: state, ended_at: nil} when state in ["idle", "waiting.question"] -> true
+      _ -> false
+    end
+  end
+
+  defp source_idle?(_), do: false
+
+  defp source_checks(opts, source, pane, run) do
+    opts = Keyword.put(opts, :idle?, fn -> source_idle?(source) end)
+
+    if source.harness == "pi",
+      do: Keyword.put(opts, :before_type, fn -> pi_identity(pane, run) end),
+      else: opts
+  end
+
+  defp pi_identity(pane, run) do
     with {:ok, identity} <-
            tmux(run, [
              "display-message",
@@ -235,7 +270,15 @@ defmodule Foreman.SessionTmux do
              "\#{pane_current_command}\t\#{pane_start_command}"
            ]),
          [command, start] <- String.split(String.trim(identity), "\t", parts: 2),
-         true <- command in ["node", "pi"] and Regex.match?(~r/(?:^|\s)pi(?:\s|$)/, start),
+         true <- command in ["node", "pi"] and Regex.match?(~r/(?:^|\s)pi(?:\s|$)/, start) do
+      :ok
+    else
+      _ -> {:error, :prompt_busy}
+    end
+  end
+
+  defp pi_prompt(pane, run) do
+    with :ok <- pi_identity(pane, run),
          {:ok, screen} <- tmux(run, ["capture-pane", "-p", "-J", "-t", pane]),
          true <- empty_pi_editor?(screen) do
       :ok
@@ -259,7 +302,28 @@ defmodule Foreman.SessionTmux do
 
   # `tag_typing: true` marks a failure after the prompt check passed as
   # `{:error, {:typing, reason}}`: the text may be in the pane (queued notes, fm-9mm.23).
-  defp type_reply(pane, text, run, opts, check \\ &prompt_idle/2) do
+  defp reply(socket, pane, text, run, opts, check) do
+    case opts[:guarded_source] do
+      nil ->
+        Foreman.PaneTyper.with_lock(socket, pane, fn ->
+          type_reply(pane, text, run, opts, check)
+        end)
+
+      source ->
+        with {:ok, text} <- Foreman.ChatPrompt.typed(text) do
+          guarded_line(
+            socket,
+            pane,
+            source.harness,
+            text,
+            run,
+            source_checks(opts, source, pane, run)
+          )
+        end
+    end
+  end
+
+  defp type_reply(pane, text, run, opts, check) do
     with {:ok, [{:literal, text}, :enter]} <- Foreman.ChatPrompt.keys(text),
          :ok <- check.(pane, run) do
       case {type_keys(pane, text, run, opts), Keyword.get(opts, :tag_typing, false)} do
@@ -267,6 +331,11 @@ defmodule Foreman.SessionTmux do
         {result, _} -> result
       end
     end
+  end
+
+  defp guarded_line(socket, pane, harness, text, run, opts) do
+    Foreman.PaneTyper.type(socket, pane, harness, text, run, opts)
+    |> Foreman.PaneTyper.legacy_result(opts)
   end
 
   defp type_keys(pane, text, run, opts) do
@@ -378,20 +447,37 @@ defmodule Foreman.SessionTmux do
 
   def continue_session(session, opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write(),
-         {:ok, %{window: window, state: :running}} when window == session.window <-
+         {:ok, pane} <- continue_pane(session, opts),
+         check = fn ->
+           if continue_pane(session, opts) == {:ok, pane},
+             do: :ok,
+             else: {:error, :invalid_window}
+         end,
+         :ok <-
+           guarded_line(
+             socket(opts),
+             pane,
+             "claude",
+             "continue",
+             &cmd(&1, opts),
+             Keyword.put(opts, :before_type, check)
+           ) do
+      :ok
+    else
+      _ -> {:error, :invalid_window}
+    end
+  end
+
+  defp continue_pane(session, opts) do
+    with {:ok, %{window: window, state: :running}} when window == session.window <-
            observe(session, opts),
          {:ok, identity} <-
            cmd(
              ["display-message", "-p", "-t", session.window, ~S(#{@foreman-session} #{pane_id})],
              opts
            ),
-         [id, pane] when id == session.session_id <- String.split(String.trim(identity), " "),
-         {:ok, _} <-
-           cmd(
-             ["send-keys", "-t", pane, "-l", "continue", ";", "send-keys", "-t", pane, "Enter"],
-             opts
-           ) do
-      :ok
+         [id, pane] when id == session.session_id <- String.split(String.trim(identity), " ") do
+      {:ok, pane}
     else
       _ -> {:error, :invalid_window}
     end
