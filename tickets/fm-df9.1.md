@@ -2,7 +2,7 @@
 id: fm-df9.1
 title: "One shared pane reader for the session page's output tab and the peek"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-df9
 blocked_by: []
