@@ -20,6 +20,10 @@ defmodule Foreman.CLI do
   }
   @switches [
     name: :string,
+    state: :string,
+    kind: :string,
+    seq: :integer,
+    started_at: :string,
     parent: :string,
     pi_session: :string,
     all_coordinators: :boolean,
@@ -680,6 +684,25 @@ defmodule Foreman.CLI do
         else
           {:error,
            "Use FOREMAN_ACTOR=claude and FOREMAN_SESSION=<name> with note --all-coordinators <text>."}
+        end
+
+      {[], ["session", "report"]} ->
+        request =
+          request_identity(opts, defaults)
+          |> Map.merge(%{
+            "action" => "session_report",
+            "state" => opts[:state],
+            "kind" => opts[:kind],
+            "seq" => opts[:seq],
+            "started_at" => opts[:started_at],
+            "transient" => true
+          })
+
+        if Foreman.SessionReport.valid?(request) do
+          {:ok, %{request: request, json: opts[:json] || false}}
+        else
+          {:error,
+           "session report requires a registered session name, --state working|idle|waiting, --seq <non-negative integer>, and --kind question|permission|usage_limit only for waiting"}
         end
 
       {[], ["session", "register"]} ->

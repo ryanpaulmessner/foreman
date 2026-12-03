@@ -248,7 +248,7 @@ defmodule Foreman.CardListTest do
   describe "a note that waits for a busy coordinator (fm-9mm.23)" do
     test "its result line has no timer while the note waits" do
       list = open(["a", "b"], "a")
-      line = %{lead: "Answered.", note: %{state: "queued"}}
+      line = %{lead: "Answered.", note: %{state: "waiting"}}
       {list, fx} = CardList.resolved(list, "a", ["b"], line)
       assert list.lines["a"] == {:result, line}
       refute {:expire, "a"} in fx
@@ -256,9 +256,9 @@ defmodule Foreman.CardListTest do
 
     test "the line follows the note, and its timer starts when the note is sent" do
       list = open(["a", "b"], "a")
-      {list, _} = CardList.resolved(list, "a", ["b"], %{note: %{state: "queued"}})
+      {list, _} = CardList.resolved(list, "a", ["b"], %{note: %{state: "waiting"}})
 
-      assert {^list, []} = CardList.note_changed(list, "a", %{state: "queued"})
+      assert {^list, []} = CardList.note_changed(list, "a", %{state: "waiting"})
       {list, fx} = CardList.note_changed(list, "a", %{state: "sent"})
       assert list.lines["a"] == {:result, %{note: %{state: "sent"}}}
       assert fx == [expire: "a"]

@@ -595,12 +595,14 @@ defmodule ForemanWeb.SessionLive do
   defp not_checked(view, at),
     do: %{view | second: "not checked since " <> RelativeTime.format(at), at: at}
 
-  @saved_lines %{
-    "exit" => ", when the pane closed",
-    "poll" => " from the last check",
-    "stop" => ", when you pressed Stop",
-    "park" => ", when the session was parked"
-  }
+  defp saved_line(%{reason: "exit"}, _), do: ", saved when the agent exited."
+  defp saved_line(%{reason: "stop"}, _), do: ", saved when you pressed Stop."
+  defp saved_line(%{reason: "park"}, _), do: ", saved when the session was parked."
+
+  defp saved_line(%{captured_at: at}, row),
+    do: ", saved #{max(DateTime.diff(row.ended_at, at), 0)} s before the session ended."
+
+  defp saved_line(nil, _), do: nil
 
   attr :row, :map, required: true
   attr :reader, :atom, required: true
@@ -658,15 +660,11 @@ defmodule ForemanWeb.SessionLive do
   end
 
   defp output(assigns) do
-    assigns = assign(assigns, :saved_line, assigns.saved && @saved_lines[assigns.saved.reason])
+    assigns = assign(assigns, :saved_line, saved_line(assigns.saved, assigns.row))
 
     ~H"""
     <section id="session-output" phx-hook="PaneOutput" class="bb-term">
       <%= if @saved && !AnsiHtml.blank?(@saved.output) do %>
-        <div id="session-output-head" class="bb-term-head">
-          <span class="bb-dot bb-dot-off" aria-hidden="true"></span>
-          <span>Saved <.timestamp at={@saved.captured_at} />{@saved_line}</span>
-        </div>
         <pre
           id="session-output-body"
           class="bb-term-body"
@@ -674,6 +672,10 @@ defmodule ForemanWeb.SessionLive do
           aria-label="Recent output"
           data-scroll-end
         >{AnsiHtml.to_html(@saved.output)}</pre>
+        <div id="session-output-head" class="bb-term-head">
+          <span class="bb-dot bb-dot-off" aria-hidden="true"></span>
+          <span>Screen from <.timestamp at={@saved.captured_at} />{@saved_line}</span>
+        </div>
       <% else %>
         <p id="session-output-empty" class="bb-term-pad bb-term-note">
           No output was saved for this session.
@@ -686,6 +688,8 @@ defmodule ForemanWeb.SessionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       flash={@flash}
       active={:sessions}
       repos={@repos}

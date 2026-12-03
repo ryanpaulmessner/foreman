@@ -9,7 +9,7 @@ defmodule Foreman.Requests do
   def ask(key, kind, params), do: create(key, kind, params)
 
   @doc false
-  def create({repo, _} = key, kind, params) when is_map(params) do
+  def create({repo, _} = key, kind, params, opts \\ []) when is_map(params) do
     transaction(fn ->
       lock(repo)
 
@@ -26,9 +26,15 @@ defmodule Foreman.Requests do
 
         # The asking session is fixed now, never at render (Decision 5).
         agent_session_id =
-          case Foreman.AgentSessions.resolve_asker(params) do
-            {:ok, session} -> Foreman.AgentSessions.card_owner(session, kind, facts, key).id
-            {:unknown, _} -> nil
+          case Keyword.get(opts, :agent_session) do
+            %Foreman.AgentSession{id: id} ->
+              id
+
+            nil ->
+              case Foreman.AgentSessions.resolve_asker(params) do
+                {:ok, session} -> Foreman.AgentSessions.card_owner(session, kind, facts, key).id
+                {:unknown, _} -> nil
+              end
           end
 
         request =
@@ -196,6 +202,12 @@ defmodule Foreman.Requests do
         {:error, :not_found}
 
       request ->
+        reason =
+          if request.kind == "session_waiting" and request.facts["source"] == "rule" and
+               not Decision.text?(reason),
+             do: "dismissed_from_card",
+             else: reason
+
         if withdrawable?(request),
           do: withdraw(id, request.actor, request.session, reason),
           else: {:error, :forbidden}

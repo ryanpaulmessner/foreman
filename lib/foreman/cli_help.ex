@@ -8,6 +8,10 @@ defmodule Foreman.CLIHelp do
   all-coordinators|boolean|Send a note to all coordinators.
   pane|string|Tmux pane ID.
   reason|string|Withdrawal or session-wait reason.
+  state|string|Reported session state: working, idle or waiting.
+  kind|string|Waiting kind: question, permission or usage_limit.
+  seq|integer|Non-negative session report counter; must increase within an agent run.
+  started-at|string|Stable UTC ISO8601 agent start time; permits counter resets on restart.
   provider|string|Session provider.
   reset-at|string|Provider reset time.
   head|string|Pull request head branch.
@@ -156,10 +160,13 @@ defmodule Foreman.CLIHelp do
     {"epic revive", "<id> [options]", "Revive a draft epic.", [:board]},
     {"attach", "<id> --epic <id> [options]", "Attach a ticket to a board epic.", [:board]},
     {"detach", "<id> --epic <id> [options]", "Detach a ticket from a board epic.", [:board]},
-    {"session", "<register|capture|explain> [options]", "Register, capture or explain a session.",
-     [:board]},
+    {"session", "<register|report|capture|explain> [options]",
+     "Register, report, capture or explain a session.", [:board]},
     {"session register", "--name <name> --workdir <path> --harness <claude|pi> [options]",
      "Register the current agent session.", [:board]},
+    {"session report", "--state <working|idle|waiting> --seq <counter> [options]",
+     "Report agent state; waiting requires --kind. Does not spool; keeps best-effort exit codes.",
+     [:board]},
     {"session capture", "[--pane <%id>] [--name <name>]", "Save the session pane output.",
      [:board]},
     {"session explain",

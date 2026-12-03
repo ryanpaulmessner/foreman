@@ -69,6 +69,31 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     %{request: request, build: AgentSessions.end_session(build), screen: screen}
   end
 
+  for {state, text} <- [
+        {"sent_not_started", "fm-epic did not start to work on it."},
+        {"not_entered",
+         "The note to fm-epic was not sent: the text is in the prompt without Enter."}
+      ] do
+    test "the ended session line explains #{state} from its state", %{
+      conn: conn,
+      build: build,
+      request: request
+    } do
+      Foreman.Repo.insert!(%Foreman.QueuedNotes.Note{
+        coordinator_id: build.parent_id,
+        subject_id: build.id,
+        request_id: request.id,
+        kind: "answer",
+        state: unquote(state),
+        text: "A queued answer note",
+        done_at: DateTime.utc_now()
+      })
+
+      {:ok, view, _} = live(conn, "/sessions/#{build.id}")
+      assert has_element?(view, "#session-note", unquote(text))
+    end
+  end
+
   defp idle(ctx) do
     Agent.update(ctx.screen, fn _ -> @idle end)
 
@@ -145,7 +170,7 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     view |> element("#card-note-withdraw-#{r.id}") |> render_click()
 
     assert has_element?(view, "#card-result-#{r.id}", "The note to fm-epic was not sent.")
-    assert %{state: "withdrawn"} = QueuedNotes.for_request(r.id)
+    assert %{state: "cancelled"} = QueuedNotes.for_request(r.id)
 
     idle(ctx)
     QueuedNotes.run()

@@ -42,6 +42,11 @@ defmodule ForemanWeb.SessionGrid do
             view={@item.view}
             prefix={@prefix <> "grid-"}
           />
+          <ForemanWeb.Panels.button
+            id={"#{@prefix}grid-peek-#{@item.id}"}
+            session_id={@item.id}
+            name={@item.row.name}
+          />
           <button
             :if={!@dead}
             id={"#{@prefix}grid-focus-#{@item.id}"}

@@ -186,7 +186,7 @@ defmodule Foreman.SessionLaunch do
         shims <>
         board_state(row, "running") <>
         Enum.map_join(argv, " ", &quote_arg/1) <>
-        "; " <>
+        "; foreman session capture; " <>
         board_state(row, "ended") <>
         "echo; echo #{quote_arg("[#{row.harness} exited] press enter")}; read line"
 

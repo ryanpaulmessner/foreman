@@ -21,6 +21,7 @@ defmodule ForemanWeb.SnoozeUI do
   end
 
   attr :id, :string, required: true
+  attr :placement, :atom, values: [:top, :bottom], default: :bottom
 
   def menu(assigns) do
     assigns = assign(assigns, :choices, Foreman.Snoozes.choices(DateTime.utc_now(), timezone()))
@@ -34,7 +35,10 @@ defmodule ForemanWeb.SnoozeUI do
       <summary class="bb-tbtn cursor-pointer list-none" title="Snooze card" aria-label="Snooze card">
         <.icon name="hero-clock" class="size-3.5" /> Snooze
       </summary>
-      <div class="absolute right-0 z-30 mt-2 w-56 rounded-lg border border-base bg-base p-1 shadow-lg">
+      <div class={[
+        "absolute right-0 z-30 w-56 rounded-lg border border-base bg-base p-1 shadow-lg",
+        if(@placement == :top, do: "bottom-full mb-2", else: "mt-2")
+      ]}>
         <button
           :for={choice <- @choices}
           id={"snooze-#{choice.key}-#{@id}"}
