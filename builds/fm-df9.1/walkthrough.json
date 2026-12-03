@@ -1,0 +1,50 @@
+{
+  "intro": "The session page now uses shared reader code that the planned peek panel can also use. The page should look and work as before. This preview checks live updates, switching tabs, and the saved screen of an ended session.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "Open the live session's Recent output tab",
+      "changed": "The reader code moved; the output tab has no visible change.",
+      "do": [
+        "goto /sessions/dce7f524-3333-41b9-9dcf-b73aa93e89ce?tab=output",
+        "wait #session-output-body:text-matches(\"Reader check line [0-9]*[02468]\\\\s*$\")"
+      ],
+      "see": "The terminal shows numbered lines. The last line ends with an even number.",
+      "check": "#session-output-body:text-matches(\"Reader check line [0-9]*[02468]\\\\s*$\")"
+    },
+    {
+      "say": "Watch the output change",
+      "changed": "",
+      "do": [
+        "wait #session-output-body:text-matches(\"Reader check line [0-9]*[13579]\\\\s*$\")"
+      ],
+      "see": "A later line now ends with an odd number. The output changed without a reload.",
+      "check": "#session-output-body:text-matches(\"Reader check line [0-9]*[13579]\\\\s*$\")"
+    },
+    {
+      "say": "Switch to Timeline",
+      "changed": "",
+      "do": ["click #session-tab-timeline", "wait #session-timeline"],
+      "see": "Timeline replaces the terminal output.",
+      "check": "#session-timeline"
+    },
+    {
+      "say": "Return to Recent output",
+      "changed": "",
+      "do": ["click #session-tab-output", "wait #session-output-body"],
+      "see": "The terminal output appears again with the current numbered lines.",
+      "check": "#session-output-body:has-text(\"Reader check line\")"
+    },
+    {
+      "say": "Open the ended session's saved screen",
+      "changed": "",
+      "do": [
+        "goto /sessions/0833a654-9547-4a72-92e6-e247c5ff0ad6?tab=output",
+        "wait #session-output-head",
+        "wait #session-output-body:has-text(\"Saved reader screen\")"
+      ],
+      "see": "The ended session shows its saved screen, including All checks complete, instead of live output.",
+      "check": "#session-output-body:has-text(\"Saved reader screen\"):has-text(\"All checks complete.\")"
+    }
+  ]
+}
