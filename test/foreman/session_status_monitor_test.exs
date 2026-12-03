@@ -247,19 +247,24 @@ defmodule Foreman.SessionStatusMonitorTest do
     row = session()
 
     runner = fn _, args, _ ->
-      if "list-panes" in args do
-        {"%1\t@1\twork\tclaude\t1\t\t\t1\t1\t0\t0,0\t✳ Example\tclaude\n", 0}
-      else
-        AgentSessions.get(row.id)
-        |> Ecto.Changeset.change(
-          report_state: "working",
-          report_seq: 1,
-          report_at: @now,
-          status_signal: "report"
-        )
-        |> Repo.update!()
+      cond do
+        "list-panes" in args ->
+          {"%1\t@1\twork\tclaude\t1\t\t\t1\t1\t0\t0,0\t✳ Example\tclaude\n", 0}
 
-        {File.read!("test/fixtures/session_status/question.txt"), 0}
+        "capture-pane" in args ->
+          AgentSessions.get(row.id)
+          |> Ecto.Changeset.change(
+            report_state: "working",
+            report_seq: 1,
+            report_at: @now,
+            status_signal: "report"
+          )
+          |> Repo.update!()
+
+          {File.read!("test/fixtures/session_status/question.txt"), 0}
+
+        true ->
+          {"", 0}
       end
     end
 

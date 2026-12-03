@@ -38,6 +38,44 @@ defmodule Foreman.SessionSeenStoreTest do
     refute Enum.any?(queries(), &String.starts_with?(&1, "UPDATE"))
   end
 
+  test "a newer finish can be seen even when the idle state time is older than the last look" do
+    {:ok, row} = AgentSessions.create(%{name: "seen-finish", kind: "build"})
+    at = row.state_at
+
+    row =
+      row
+      |> Ecto.Changeset.change(
+        state: "idle",
+        seen_at: DateTime.add(at, 1),
+        finished_at: DateTime.add(at, 2)
+      )
+      |> Repo.update!()
+
+    assert {:ok, updated} = AgentSessions.mark_seen(row.id, now: DateTime.add(at, 3))
+    assert updated.seen_at == DateTime.add(at, 3)
+    assert updated.finished_at == row.finished_at
+    assert {:ok, ^updated} = AgentSessions.mark_seen(row.id, now: DateTime.add(at, 4))
+  end
+
+  test "mark not seen on an idle session restores its finish and can be cleared again" do
+    {:ok, row} = AgentSessions.create(%{name: "manual-done", kind: "build"})
+
+    row =
+      row
+      |> Ecto.Changeset.change(state: "idle", seen_at: DateTime.add(row.state_at, 1))
+      |> Repo.update!()
+
+    assert {:ok, unseen} = AgentSessions.mark_not_seen(row.id)
+    assert unseen.seen_at == nil
+    assert unseen.finished_at == row.state_at
+    assert {:ok, seen} = AgentSessions.mark_seen(row.id, now: DateTime.add(row.state_at, 2))
+    assert seen.seen_at == DateTime.add(row.state_at, 2)
+    assert {:ok, again} = AgentSessions.mark_not_seen(row.id)
+    assert again.finished_at == unseen.finished_at
+    AgentSessions.fire(row, :output_changed)
+    assert {:error, :invalid} = AgentSessions.mark_not_seen(row.id)
+  end
+
   test "an observation cannot mark a replacement pane" do
     {:ok, row} =
       AgentSessions.create(%{

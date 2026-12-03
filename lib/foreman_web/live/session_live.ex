@@ -810,6 +810,8 @@ defmodule ForemanWeb.SessionLive do
                   {if @parent, do: @parent.name, else: "The coordinator"} reviews round {@round}.
                 </h2>
                 <p>Nothing waits on you.</p>
+              <% @state.label == "Done" -> %>
+                <h2 id="session-done" class="font-semibold">Done.</h2>
               <% @state.label == "Idle" -> %>
                 <h2 class="font-semibold">Idle.</h2>
                 <p>Nothing waits on you.</p>

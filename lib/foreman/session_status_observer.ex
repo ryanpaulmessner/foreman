@@ -95,12 +95,30 @@ defmodule Foreman.SessionStatusObserver do
         end
 
       if events != [] do
-        AgentSessions.observe_status(row, candidate, events, activity, now)
+        seen? = seen?(row, previous, opts, now)
+        AgentSessions.observe_status(row, candidate, events, activity, now, seen?: seen?)
       end
 
       Map.put(history, key, current)
     else
       {:error, _} -> history
+    end
+  end
+
+  defp seen?(row, previous, opts, now) do
+    listings = Keyword.get(opts, :seen_listings, %{})
+
+    with true <- Enum.all?(listings, fn {_, result} -> match?({:ok, _}, result) end),
+         {:ok, clients} <- Map.get(listings, row.tmux_server) do
+      Foreman.SessionSeen.seen?(
+        row.pane_id,
+        clients,
+        Map.get(previous, :seen_clients, %{}),
+        false,
+        DateTime.to_unix(now)
+      )
+    else
+      _ -> false
     end
   end
 

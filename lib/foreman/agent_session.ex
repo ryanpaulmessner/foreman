@@ -42,6 +42,8 @@ defmodule Foreman.AgentSession do
     field :ended_at, :utc_datetime_usec
     field :pinned_at, :utc_datetime_usec
     field :seen_at, :utc_datetime_usec
+    field :finished_at, :utc_datetime_usec
+    field :finish_phase, :string
     field :end_reason, :string
     field :ended_from, :string
   end

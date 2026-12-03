@@ -37,6 +37,11 @@ defmodule ForemanWeb.SessionGrid do
         </span>
         <div class="bb-session-actions bb-grid-actions">
           <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
+          <ForemanWeb.SessionActions.seen
+            row={@item.row}
+            view={@item.view}
+            prefix={@prefix <> "grid-"}
+          />
           <button
             :if={!@dead}
             id={"#{@prefix}grid-focus-#{@item.id}"}
@@ -140,7 +145,7 @@ defmodule ForemanWeb.SessionGrid do
           Enum.filter(rows, &(&1.row.kind == "build" and &1.row.parent_id == coordinator.id))
 
         [
-          header(coordinator.id, coordinator.row.name),
+          header(coordinator.id, coordinator.row.name, coordinator),
           coordinator | Enum.sort_by(children, &order/1)
         ]
       end)
@@ -155,7 +160,17 @@ defmodule ForemanWeb.SessionGrid do
       )
   end
 
-  defp header(id, name), do: %{id: "group-" <> id, group: true, name: name}
+  defp header(id, name, coordinator \\ %{}) do
+    %{
+      id: "group-" <> id,
+      group: true,
+      name: name,
+      coordinator_id: Map.get(coordinator, :id),
+      collapsed: Map.get(coordinator, :collapsed, false),
+      build_counts: Map.get(coordinator, :build_counts),
+      hidden: Map.get(coordinator, :hidden, false)
+    }
+  end
 
   defp order(item) do
     rank =
@@ -163,9 +178,9 @@ defmodule ForemanWeb.SessionGrid do
         do: 5,
         else:
           Enum.find_index(
-            ["Waiting on you", "Working", "In review", "Idle"],
+            ["Waiting on you", "Done", "Working", "In review", "Idle"],
             &(&1 == item.view.label)
-          ) || 4
+          ) || 5
 
     {rank, item.row.name, item.id}
   end

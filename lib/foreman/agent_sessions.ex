@@ -9,7 +9,7 @@ defmodule Foreman.AgentSessions do
   or server ends the older row first, so the partial unique index (Decision 2) holds.
   """
   import Ecto.Query
-  alias Foreman.{AgentSession, PlanningSession, Repo, SessionLifecycle}
+  alias Foreman.{AgentSession, PlanningSession, Repo, SessionLifecycle, SessionFinish}
 
   @coordinators ~w(main_coordinator epic_coordinator)
   # Decision 7: no output change for 2 minutes is quiet.
@@ -25,7 +25,7 @@ defmodule Foreman.AgentSessions do
 
   def get(_), do: nil
 
-  @doc "Record a look, once per lifecycle state change. Uses the existing name-then-row lock order."
+  @doc "Record a look after a state change or finish, using the existing name-then-row lock order."
   def mark_seen(id, opts \\ []) do
     at = Keyword.get(opts, :now) || now()
     observed = opts[:observed]
@@ -43,7 +43,9 @@ defmodule Foreman.AgentSessions do
                  row.last_seen_at == observed.last_seen_at)
 
           if current? and
-               (is_nil(row.seen_at) or DateTime.compare(row.seen_at, row.state_at) == :lt) and
+               (is_nil(row.seen_at) or DateTime.compare(row.seen_at, row.state_at) == :lt or
+                  (not is_nil(row.finished_at) and
+                     DateTime.compare(row.seen_at, row.finished_at) == :lt)) and
                (is_nil(row.seen_at) or DateTime.compare(at, row.seen_at) == :gt) do
             updated = row |> Ecto.Changeset.change(seen_at: at) |> Repo.update!()
             changed(updated)
@@ -51,6 +53,26 @@ defmodule Foreman.AgentSessions do
           else
             {:ok, row}
           end
+      end
+    end)
+  end
+
+  @doc "Restore the unseen finish of an idle session, keeping its original finish time."
+  def mark_not_seen(id) do
+    transaction(fn ->
+      with %AgentSession{} = row <- locked(id),
+           {_, [record: :unseen]} <-
+             SessionFinish.step(SessionFinish.load(row.finish_phase), :mark_unseen, row) do
+        row =
+          row
+          |> Ecto.Changeset.change(seen_at: nil, finished_at: row.finished_at || row.state_at)
+          |> Repo.update!()
+
+        changed(row)
+        {:ok, row}
+      else
+        nil -> {:error, :not_found}
+        _ -> {:error, :invalid}
       end
     end)
   end
@@ -142,8 +164,18 @@ defmodule Foreman.AgentSessions do
     attrs = Map.put_new(attrs, :started_at, now())
     {state, _effects} = SessionLifecycle.step(:none, event, guard_data(attrs))
 
+    phase =
+      if event == :launch do
+        {phase, []} = SessionFinish.step(:ready, :launch, %{})
+        SessionFinish.dump(phase)
+      end
+
     with {:ok, row} <-
-           %AgentSession{state: SessionLifecycle.dump(state), state_at: now()}
+           %AgentSession{
+             state: SessionLifecycle.dump(state),
+             state_at: now(),
+             finish_phase: phase
+           }
            |> AgentSession.changeset(attrs)
            |> Repo.insert() do
       changed(row)
@@ -256,6 +288,8 @@ defmodule Foreman.AgentSessions do
             row
             |> Ecto.Changeset.change(
               pinned_at: pinned_at,
+              finish_phase: resumed_phase(row, event),
+              seen_at: if(event in [:resume, :resume_on_model], do: at, else: row.seen_at),
               state: SessionLifecycle.dump(to),
               state_at: at,
               ended_at: ended_at,
@@ -269,6 +303,13 @@ defmodule Foreman.AgentSessions do
         end
     end
   end
+
+  defp resumed_phase(row, event) when event in [:resume, :resume_on_model] do
+    {phase, []} = SessionFinish.step(SessionFinish.load(row.finish_phase), :resume, %{})
+    SessionFinish.dump(phase)
+  end
+
+  defp resumed_phase(row, _), do: row.finish_phase
 
   @doc "Whether the lifecycle accepts `event` for `row` now, with the same guard data as `fire/3`."
   def allowed?(%AgentSession{} = row, event) do
@@ -493,6 +534,8 @@ defmodule Foreman.AgentSessions do
     %{
       state: row.state,
       status_signal: row.status_signal,
+      finished_at: row.finished_at,
+      seen_at: row.seen_at,
       kind: row.kind,
       open_cards: length(cards),
       snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
@@ -551,7 +594,7 @@ defmodule Foreman.AgentSessions do
   end
 
   @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
-  def observe_status(observed, decision, events, activity, at) do
+  def observe_status(observed, decision, events, activity, at, opts \\ []) do
     transaction(fn ->
       case locked(observed.id) do
         %AgentSession{ended_at: nil} = row
@@ -583,6 +626,30 @@ defmodule Foreman.AgentSessions do
                     if(decision.signal == :activity and state == :idle, do: activity.at, else: at)
                   ),
                 else: attrs
+
+            attrs =
+              if stored == "idle" do
+                event =
+                  case row.state do
+                    "waiting.question" -> :question_closed
+                    "working" -> :finish
+                    _ -> :idle
+                  end
+
+                {phase, effects} =
+                  SessionFinish.step(SessionFinish.load(row.finish_phase), event, %{})
+
+                attrs = Map.put(attrs, :finish_phase, SessionFinish.dump(phase))
+
+                if {:record, :finish} in effects do
+                  attrs = Map.put(attrs, :finished_at, at)
+                  if opts[:seen?], do: Map.put(attrs, :seen_at, at), else: attrs
+                else
+                  attrs
+                end
+              else
+                attrs
+              end
 
             updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
             changed(updated)
@@ -802,17 +869,23 @@ defmodule Foreman.AgentSessions do
         server = Map.get(payload, "tmux_server", "default")
         pane = if server, do: pane(payload["window"])
 
-        claim(name, server || "default", pane, %{
-          kind: "build",
-          harness: payload["harness"],
-          model: payload["model"],
-          conversation_id: text(payload["pi_session"]),
-          workdir: payload["workdir"],
-          branch: payload["branch"],
-          project: repo,
-          ticket: id,
-          parent_id: parent && parent.id
-        })
+        claim(
+          name,
+          server || "default",
+          pane,
+          %{
+            kind: "build",
+            harness: payload["harness"],
+            model: payload["model"],
+            conversation_id: text(payload["pi_session"]),
+            workdir: payload["workdir"],
+            branch: payload["branch"],
+            project: repo,
+            ticket: id,
+            parent_id: parent && parent.id
+          },
+          :launch
+        )
     end
   end
 
@@ -835,7 +908,7 @@ defmodule Foreman.AgentSessions do
 
   # Same live name on the same server and pane (or no pane yet) is the same session:
   # update it, keeping fields already known. Otherwise the older claim ends.
-  defp claim(name, server, pane, fields) do
+  defp claim(name, server, pane, fields, event \\ :register) do
     now = now()
 
     live = live_by_name(name)
@@ -850,7 +923,17 @@ defmodule Foreman.AgentSessions do
           |> Map.new()
           |> Map.merge(%{last_seen_at: now, pane_id: pane || current})
 
-        row |> AgentSession.changeset(changes) |> Repo.update!()
+        changeset = AgentSession.changeset(row, changes)
+
+        changeset =
+          if event == :launch and row.state == "starting" and is_nil(row.finish_phase) do
+            {phase, []} = SessionFinish.step(:ready, :launch, %{})
+            Ecto.Changeset.change(changeset, finish_phase: SessionFinish.dump(phase))
+          else
+            changeset
+          end
+
+        Repo.update!(changeset)
 
       _ ->
         if live, do: end_session(live, now)
@@ -863,7 +946,8 @@ defmodule Foreman.AgentSessions do
               pane_id: pane,
               started_at: now,
               last_seen_at: now
-            })
+            }),
+            event
           )
 
         row

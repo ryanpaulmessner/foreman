@@ -11,6 +11,18 @@ defmodule ForemanWeb.SessionStateTest do
   defp facts(attrs), do: Map.merge(%{kind: "build", open_cards: 0, state_at: @five_ago}, attrs)
   defp view(attrs), do: SessionState.view(facts(attrs), @now)
 
+  test "Done is an unseen idle finish below Waiting and In review" do
+    done = %{state: "idle", finished_at: @five_ago, seen_at: @hour_ago}
+    assert %{label: "Done", second: "finished 5 min ago", at: @five_ago} = view(done)
+    assert view(Map.put(done, :seen_at, nil)).label == "Done"
+    assert view(Map.put(done, :seen_at, @five_ago)).label == "Idle"
+    assert view(Map.put(done, :finished_at, nil)).label == "Idle"
+    assert view(Map.put(done, :open_cards, 1)).label == "Waiting on you"
+    assert view(Map.put(done, :stage, :in_review)).label == "In review"
+    assert view(Map.put(done, :state, "working")).label == "Working"
+    assert view(Map.put(done, :state, "ended")).label == "Ended"
+  end
+
   test "an ISO reset time uses relative time and preserves its hover timestamp" do
     result = view(%{state: "waiting.usage_limit", reset_at: "2026-11-04T14:00:00Z"})
     assert result.second == "Usage limit · resets in 2 h"

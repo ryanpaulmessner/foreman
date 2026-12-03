@@ -3,7 +3,7 @@ defmodule Foreman.SessionSeenObserver do
   import Ecto.Query
   alias Foreman.{AgentSession, AgentSessions, Repo, SessionClients, SessionSeen}
 
-  def reconcile(history, opts, available? \\ true) do
+  def listings(opts) do
     external =
       Keyword.get(opts, :socket, Application.get_env(:foreman, :external_tmux_socket, "default"))
 
@@ -11,8 +11,11 @@ defmodule Foreman.SessionSeenObserver do
       Keyword.get(opts, :socket, Application.get_env(:foreman, :planning_tmux_socket, "foreman"))
 
     by_socket = Map.new(Enum.uniq([external, board]), &{&1, SessionClients.list(&1, opts)})
-    listings = %{"default" => by_socket[external], "board" => by_socket[board]}
+    %{"default" => by_socket[external], "board" => by_socket[board]}
+  end
 
+  def reconcile(history, opts, available? \\ true) do
+    listings = Keyword.get_lazy(opts, :seen_listings, fn -> listings(opts) end)
     now = Keyword.get(opts, :now) || DateTime.utc_now()
 
     if available? and Enum.all?(listings, fn {_, result} -> match?({:ok, _}, result) end) do

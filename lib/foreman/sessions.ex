@@ -444,6 +444,7 @@ defmodule Foreman.Sessions do
   end
 
   def reconcile(history, opts) do
+    opts = Keyword.put(opts, :seen_listings, Foreman.SessionSeenObserver.listings(opts))
     Foreman.SessionWaiting.reconcile_external(opts)
 
     {history, external_available?} =

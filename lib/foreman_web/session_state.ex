@@ -39,6 +39,10 @@ defmodule ForemanWeb.SessionState do
         label("In review", "warning", "soft")
         |> second(parent_line(facts, now) || lasting("for ", facts[:state_at], now))
 
+      state == :idle and unseen_finish?(facts) ->
+        label("Done", "success", "soft", "hero-check-circle")
+        |> second(since("finished ", facts[:finished_at], now))
+
       state in [:starting, :working, :none] ->
         label("Working", "info", "soft") |> second(parent_line(facts, now))
 
@@ -57,6 +61,12 @@ defmodule ForemanWeb.SessionState do
     |> detail_line(facts, now)
     |> snooze_line(facts)
   end
+
+  defp unseen_finish?(%{finished_at: %DateTime{} = finished} = facts) do
+    is_nil(facts[:seen_at]) or DateTime.compare(finished, facts.seen_at) == :gt
+  end
+
+  defp unseen_finish?(_), do: false
 
   defp snooze_line(%{label: "Waiting on you"} = view, %{snoozed_until: %DateTime{} = at} = facts) do
     %{
