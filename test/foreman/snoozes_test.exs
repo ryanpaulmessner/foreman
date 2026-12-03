@@ -79,18 +79,19 @@ defmodule Foreman.SnoozesTest do
       Req.Test.json(conn, body)
     end)
 
-    wait = fn ->
+    # `wait` exits 9 while the card is still pending at its timeout, and 0 for a final state.
+    wait = fn code ->
       ExUnit.CaptureIO.capture_io(fn ->
         assert Foreman.CLI.run(["wait", request.id, "--timeout", "0"],
                  req_options: [plug: {Req.Test, __MODULE__}]
-               ) == 0
+               ) == code
       end)
       |> Jason.decode!()
     end
 
-    assert wait.()["state"] == "pending"
+    assert wait.(9)["state"] == "pending"
     {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Yes"})
-    assert %{"state" => "answered", "outcome" => %{"answer" => "Yes"}} = wait.()
+    assert %{"state" => "answered", "outcome" => %{"answer" => "Yes"}} = wait.(0)
   end
 
   test "Wake returns a card to attention and records its reason", %{
