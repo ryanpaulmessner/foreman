@@ -27,6 +27,55 @@ defmodule ForemanWeb.NeedsYouLiveTest do
     %{request: request}
   end
 
+  for {reason, rule, copy} <- [
+        {"permission", "bash_permission", "It shows a permission dialog."},
+        {"input", "question", "It asks a question with options."}
+      ] do
+    test "a rule-made #{reason} card offers Focus terminal without an answer box", %{conn: conn} do
+      {:ok, row} =
+        Foreman.AgentSessions.create(%{
+          name: "manual",
+          kind: "build",
+          harness: "claude",
+          tmux_server: "default",
+          pane_id: "%22",
+          project: "sample",
+          ticket: "s-1"
+        })
+
+      Foreman.Repo.transaction(fn ->
+        Foreman.SessionWaiting.lock(row.project)
+
+        Foreman.SessionWaiting.observe_rule(
+          row,
+          %{
+            signal: :rule,
+            status: :waiting,
+            kind: if(unquote(reason) == "permission", do: :permission, else: :question),
+            rule_id: unquote(rule)
+          },
+          %{pid: "1234"}
+        )
+      end)
+
+      assert [card] = Foreman.AgentSessions.open_cards(row.id)
+      {:ok, view, _} = live(conn, "/needs-you?card=#{card.id}")
+      assert has_element?(view, "#request-#{card.id} h2", "manual")
+      assert has_element?(view, "#open-#{card.id}", "Focus terminal")
+      assert has_element?(view, "#request-#{card.id}", unquote(copy))
+
+      assert has_element?(
+               view,
+               "#request-#{card.id}",
+               "Answer it in the terminal. The board does not type this answer."
+             )
+
+      refute has_element?(view, "#answer-#{card.id}")
+      refute has_element?(view, "#reply-text-#{card.id}")
+      refute has_element?(view, "#other-text-#{card.id}")
+    end
+  end
+
   test "an ended source shows its end time and the Focus icon off", %{
     conn: conn,
     request: request

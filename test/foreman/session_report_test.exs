@@ -34,6 +34,28 @@ defmodule Foreman.SessionReportTest do
     )
   end
 
+  test "a report reuses a rule card and removes its rule ownership" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{harness: "claude", project: "sample", ticket: "s-1"})
+
+    Repo.transaction(fn ->
+      Foreman.SessionWaiting.lock(row.project)
+
+      Foreman.SessionWaiting.observe_rule(
+        row,
+        %{signal: :rule, status: :waiting, kind: :permission, rule_id: "bash_permission"},
+        %{pid: "1234"}
+      )
+    end)
+
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert {200, _} = report(row.name, "waiting", 1, %{"kind" => "permission"})
+    assert [same] = AgentSessions.open_cards(row.id)
+    assert same.id == card.id
+    assert same.facts["source"] == "report"
+    refute Map.has_key?(same.facts, "rule_id")
+  end
+
   test "lower and equal counters cannot change state or report time" do
     row = session("build")
     assert {200, _} = report("build", "working", 42)

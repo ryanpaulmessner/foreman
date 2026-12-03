@@ -123,6 +123,87 @@ defmodule Foreman.SessionWaiting do
     end
   end
 
+  @doc "Open a screen-owned card under the caller's project and session locks."
+  def observe_rule(row, %{signal: :rule, status: :waiting} = decision, pane)
+      when row.tmux_server == "default" and not is_nil(row.project) and
+             not is_nil(row.ticket) do
+    if Foreman.AgentSessions.open_cards(row.id) == [] and is_binary(pane[:pid]) do
+      facts = %{
+        "reason" => if(decision.kind == :permission, do: "permission", else: "input"),
+        "target" => "external",
+        "window" => row.pane_id,
+        "pane" => row.pane_id,
+        "pid" => pane.pid,
+        "session_id" => row.id
+      }
+
+      case Requests.create(
+             {row.project, row.ticket},
+             "session_waiting",
+             %{
+               "session" => row.name,
+               "actor" => row.harness,
+               "facts" => put_title(facts, {row.project, row.ticket})
+             },
+             agent_session: row
+           ) do
+        {:ok, card} ->
+          card
+          |> Ecto.Changeset.change(
+            facts:
+              Map.merge(card.facts, %{
+                "source" => "rule",
+                "rule_id" => decision.rule_id
+              })
+          )
+          |> Repo.update!()
+
+        {:error, _} ->
+          :ok
+      end
+    end
+
+    :ok
+  end
+
+  def observe_rule(_, _, _), do: :ok
+
+  @doc "Close only the rule cards confirmed absent by the monitor."
+  def clear_rules(row, ids) do
+    for card <- Foreman.AgentSessions.open_cards(row.id),
+        card.id in ids and card.kind == "session_waiting" and card.facts["source"] == "rule" do
+      Requests.resolve(card.id, :facts_changed, %{"reason" => "prompt_cleared"})
+    end
+
+    :ok
+  end
+
+  @doc "Close rule cards whose registered session ended or moved, without reading a screen."
+  def reconcile_rule_sessions do
+    Repo.all(
+      from r in Request,
+        where:
+          r.kind == "session_waiting" and r.state == "pending" and
+            fragment("?->>'source'", r.facts) == "rule"
+    )
+    |> Enum.each(fn card ->
+      transaction(fn ->
+        lock(card.repo_key)
+        card = Requests.get(card.id)
+        pane = card.facts["pane"]
+
+        if card.state == "pending" and card.facts["source"] == "rule" do
+          case Foreman.AgentSessions.get(card.agent_session_id) do
+            %{ended_at: nil, pane_id: ^pane} -> :ok
+            _ -> Requests.resolve(card.id, :facts_changed, %{"reason" => "window_gone"})
+          end
+        end
+      end)
+    end)
+
+    :ok
+  end
+
   @doc "Reconcile agent-reported waiting with the same session-waiting cards used by asks."
   def report(row, state, kind) do
     existing =
@@ -137,7 +218,10 @@ defmodule Foreman.SessionWaiting do
 
     cond do
       same ->
-        facts = Map.merge(same.facts, %{"source" => "report", "pane" => row.pane_id})
+        facts =
+          same.facts
+          |> Map.delete("rule_id")
+          |> Map.merge(%{"source" => "report", "pane" => row.pane_id})
 
         facts =
           if facts["target"] == "external", do: Map.put(facts, "window", row.pane_id), else: facts
@@ -361,6 +445,7 @@ defmodule Foreman.SessionWaiting do
 
   def reconcile_external(opts \\ []) do
     Repo.all(from r in Request, where: r.kind == "session_waiting" and r.state == "pending")
+    |> Enum.reject(&(&1.facts["source"] == "rule"))
     |> Enum.filter(&(&1.facts["target"] == "external" or &1.facts["source"] == "report"))
     |> Enum.each(fn request ->
       transaction(fn ->

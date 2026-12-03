@@ -466,14 +466,19 @@ defmodule Foreman.AgentSessions do
   end
 
   @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
-  def observe_status(observed, decision, events, activity, at) do
+  def observe_status(observed, decision, events, activity, at, pane \\ %{}, cleared \\ []) do
     transaction(fn ->
       if observed.project, do: Foreman.SessionWaiting.lock(observed.project)
 
       case locked(observed.id) do
         %AgentSession{ended_at: nil} = row
         when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
-               row.report_seq == observed.report_seq and row.report_at == observed.report_at ->
+               row.report_seq == observed.report_seq and row.report_at == observed.report_at and
+               row.project == observed.project and row.ticket == observed.ticket ->
+          Foreman.SessionWaiting.clear_rules(row, cleared)
+          Foreman.SessionWaiting.observe_rule(row, decision, pane)
+          row = get(row.id)
+
           state =
             Enum.reduce(events, SessionLifecycle.load(row.state), fn event, state ->
               {next, _effects} = SessionLifecycle.step(state, event, guard_data(row))

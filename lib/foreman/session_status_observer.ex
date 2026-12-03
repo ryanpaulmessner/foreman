@@ -105,11 +105,26 @@ defmodule Foreman.SessionStatusObserver do
             clear
         end
 
-      if events != [] do
-        AgentSessions.observe_status(row, candidate, events, activity, now)
+      rule_absence =
+        for card <- AgentSessions.open_cards(row.id),
+            card.kind == "session_waiting" and card.facts["source"] == "rule",
+            into: %{} do
+          matches? = candidate.signal == :rule and candidate.rule_id == card.facts["rule_id"]
+          prior = get_in(previous, [:rule_absence, card.id]) || :empty
+
+          {confirmation, _} =
+            SessionStatusConfirmation.step(prior, if(matches?, do: :reset, else: :match), %{})
+
+          {card.id, confirmation}
+        end
+
+      cleared = for {id, :confirmed} <- rule_absence, do: id
+
+      if events != [] or cleared != [] do
+        AgentSessions.observe_status(row, candidate, events, activity, now, pane, cleared)
       end
 
-      Map.put(history, key, current)
+      Map.put(history, key, Map.put(current, :rule_absence, rule_absence))
     else
       {:error, _} -> history
     end
@@ -203,7 +218,8 @@ defmodule Foreman.SessionStatusObserver do
   defp confirmed_rest?(previous) do
     (previous[:decision] == :waiting or
        (previous[:decision] == :idle and previous[:idle] == :confirmed)) and
-      previous[:absent] != :once and previous[:report_confirmation] != :once
+      previous[:absent] != :once and previous[:report_confirmation] != :once and
+      not Enum.any?(Map.get(previous, :rule_absence, %{}), fn {_, state} -> state == :once end)
   end
 
   defp shell?(command),

@@ -119,6 +119,14 @@ defmodule ForemanWeb.RequestCard do
         <span :if={@request.facts["provider"]}>{" · " <> @request.facts["provider"]}</span>
         <span :if={@request.facts["reset_at"]}>{" · resets " <> @request.facts["reset_at"]}</span>
       </p>
+      <p :if={@request.facts["source"] == "rule"} class="text-sm">
+        {if @request.facts["reason"] == "permission",
+          do: "It shows a permission dialog.",
+          else: "It asks a question with options."}
+      </p>
+      <p :if={@request.facts["source"] == "rule"} class="text-sm text-foreground-softer">
+        Answer it in the terminal. The board does not type this answer.
+      </p>
     </div>
     """
   end

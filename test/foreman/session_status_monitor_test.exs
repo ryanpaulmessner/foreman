@@ -34,7 +34,7 @@ defmodule Foreman.SessionStatusMonitorTest do
 
       cond do
         "list-panes" in args ->
-          {"%1\t@1\twork\tclaude\t1\t\t\t#{mark}\t1\t0\t0,0\t#{title}\tclaude\n", 0}
+          {"%1\t@1\twork\tclaude\t1\t\t\t#{mark}\t1\t0\t0,0\t#{title}\tclaude\t1234\n", 0}
 
         "capture-pane" in args ->
           {screen, 0}
@@ -72,6 +72,167 @@ defmodule Foreman.SessionStatusMonitorTest do
       assert AgentSessions.get(row.id).state == "idle"
       assert AgentSessions.get(row.id).status_rule == nil
     end
+  end
+
+  test "a screen prompt opens one card with its pane, process and rule" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert card.facts["reason"] == "permission"
+    assert card.facts["rule_id"] == "bash_permission"
+    assert card.facts["source"] == "rule"
+    assert card.facts["pane"] == "%1"
+    assert card.facts["pid"] == "1234"
+    refute Map.has_key?(card.facts, "snapshot")
+    tick(history, "✳ Example", "2", screen: "Redraw\n" <> screen)
+    assert [same] = AgentSessions.open_cards(row.id)
+    assert same.id == card.id
+  end
+
+  for {fixture, reason} <- [{"bash_permission", "permission"}, {"question", "input"}] do
+    test "#{fixture} closes only after two reads without its rule" do
+      Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+      row = session("manual", %{project: "sample", ticket: "s-1"})
+      screen = File.read!("test/fixtures/session_status/#{unquote(fixture)}.txt")
+      history = tick(%{}, "✳ Example", "1", screen: screen)
+      assert [card] = AgentSessions.open_cards(row.id)
+      assert card.facts["reason"] == unquote(reason)
+      history = tick(history, "✳ Example", "2")
+      assert [_] = AgentSessions.open_cards(row.id)
+      history = tick(history, "✳ Example", "3", screen: screen)
+      history = tick(history, "✳ Example", "4")
+      assert [_] = AgentSessions.open_cards(row.id)
+      tick(history, "✳ Example", "4")
+      assert AgentSessions.open_cards(row.id) == []
+      assert Foreman.Requests.get(card.id).state == "superseded"
+    end
+  end
+
+  test "a different permission rule closes the old card after two reads" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+
+    history =
+      tick(%{}, "✳ Example", "1",
+        screen: File.read!("test/fixtures/session_status/bash_permission.txt")
+      )
+
+    assert [old] = AgentSessions.open_cards(row.id)
+    screen = File.read!("test/fixtures/session_status/tool_permission.txt")
+    history = tick(history, "✳ Example", "2", screen: screen)
+    assert [same] = AgentSessions.open_cards(row.id)
+    assert same.id == old.id
+    tick(history, "✳ Example", "2", screen: screen)
+    assert [new] = AgentSessions.open_cards(row.id)
+    assert new.id != old.id
+    assert new.facts["rule_id"] == "tool_permission"
+    assert Foreman.Requests.get(old.id).state == "superseded"
+  end
+
+  test "external reconcile never reads or clears a rule card" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+
+    tick(%{}, "✳ Example", "1",
+      screen: File.read!("test/fixtures/session_status/bash_permission.txt")
+    )
+
+    assert [card] = AgentSessions.open_cards(row.id)
+
+    Foreman.SessionWaiting.reconcile_external(
+      runner: fn _, _, _ -> flunk("rule card captured by digest reconcile") end
+    )
+
+    assert [same] = AgentSessions.open_cards(row.id)
+    assert same.id == card.id
+  end
+
+  for source <- ["hook", "report"] do
+    test "an existing #{source} card prevents a rule card" do
+      Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+      row = session("manual", %{project: "sample", ticket: "s-1"})
+
+      {:ok, card} =
+        Foreman.Requests.create(
+          {"sample", "s-1"},
+          "session_waiting",
+          %{"session" => row.id, "facts" => %{"reason" => "permission", "pane" => row.pane_id}},
+          agent_session: row
+        )
+
+      if unquote(source) == "report" do
+        card
+        |> Ecto.Changeset.change(facts: Map.put(card.facts, "source", "report"))
+        |> Repo.update!()
+      end
+
+      tick(%{}, "✳ Example", "1",
+        screen: File.read!("test/fixtures/session_status/bash_permission.txt")
+      )
+
+      assert [same] = AgentSessions.open_cards(row.id)
+      assert same.id == card.id
+      refute same.facts["source"] == "rule"
+    end
+  end
+
+  test "a missing pane closes its rule card" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+
+    history =
+      tick(%{}, "✳ Example", "1",
+        screen: File.read!("test/fixtures/session_status/bash_permission.txt")
+      )
+
+    assert [_] = AgentSessions.open_cards(row.id)
+    Foreman.Sessions.reconcile(history, runner: fn _, _, _ -> {"", 0} end)
+    assert AgentSessions.get(row.id).state == "ended"
+    assert AgentSessions.open_cards(row.id) == []
+  end
+
+  test "a capture cannot open a card after the session changes project" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+
+    runner = fn _, _, _ ->
+      row |> Ecto.Changeset.change(project: "other") |> Repo.update!()
+      {File.read!("test/fixtures/session_status/bash_permission.txt"), 0}
+    end
+
+    pane = %{
+      pane: "%1",
+      pid: "1234",
+      panes: "1",
+      activity: "1",
+      title: "✳ Example",
+      command: "claude"
+    }
+
+    AgentSessions.observe_panes([row], [pane], %{}, runner: runner, now: @now)
+    assert AgentSessions.open_cards(row.id) == []
+    assert AgentSessions.get(row.id).state == "starting"
+  end
+
+  test "the board server never gets a rule card" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("board", %{tmux_server: "board", project: "sample", ticket: "s-1"})
+
+    pane = %{
+      pane: "%1",
+      pid: "1234",
+      panes: "1",
+      activity: "1",
+      title: "✳ Example",
+      command: "claude"
+    }
+
+    runner = fn _, _, _ -> {File.read!("test/fixtures/session_status/bash_permission.txt"), 0} end
+    AgentSessions.observe_panes([row], [pane], %{}, runner: runner, now: @now)
+    assert AgentSessions.get(row.id).state == "waiting.permission"
+    assert AgentSessions.open_cards(row.id) == []
   end
 
   test "ten working sessions over one hundred ticks make no row updates" do

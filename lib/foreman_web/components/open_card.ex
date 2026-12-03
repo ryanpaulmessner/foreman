@@ -431,7 +431,8 @@ defmodule ForemanWeb.OpenCard do
           phx-disable-with="Opening…"
           variant={if(@inline || @chat? || @limit?, do: "outline", else: "solid")}
         >
-          <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open session
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" />
+          {if @request.facts["source"] == "rule", do: "Focus terminal", else: "Open session"}
         </Button.button>
         <Button.button
           :if={@limit?}
