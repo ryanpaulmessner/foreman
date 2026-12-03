@@ -592,7 +592,9 @@ defmodule ForemanWeb.NeedsYouLive do
     versions =
       Map.new(
         pending,
-        &{&1.id, {messages[&1.id], &1.edited_at, &1.similar_question, &1.facts["preview"]}}
+        &{&1.id,
+         {messages[&1.id], &1.edited_at, &1.similar_question, &1.facts["preview"],
+          &1.facts["dialog_lines"]}}
       )
 
     {:ok, pending, versions}
@@ -1019,7 +1021,12 @@ defmodule ForemanWeb.NeedsYouLive do
       close={if(@prefix == "", do: "close-card")}
       error={Map.get(@item, :error)}
     >
-      <:actions :if={@prefix == ""}><ForemanWeb.SnoozeUI.menu id={@item.id} /></:actions>
+      <:actions :if={@prefix == ""}>
+        <ForemanWeb.SnoozeUI.menu
+          id={@item.id}
+          placement={if(@item.request.facts["source"] == "rule", do: :top, else: :bottom)}
+        />
+      </:actions>
     </ForemanWeb.OpenCard.card>
     """
   end
