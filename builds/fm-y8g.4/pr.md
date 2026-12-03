@@ -1,6 +1,6 @@
 ## Summary
 
-Fourth ticket of the epic "a CLI that tells the truth". Stacked on the token results pull request. Ryan chose non-zero exit codes on a card.
+Fourth ticket of the epic "a CLI that tells the truth". Ryan chose non-zero exit codes on a card.
 
 | Code | Card commands (ask, ask update, withdraw, card-reply, answer, epic events) | `foreman wait` |
 |---|---|---|
