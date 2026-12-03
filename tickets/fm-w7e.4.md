@@ -2,7 +2,7 @@
 id: fm-w7e.4
 title: "The status line says which signal decided, and foreman session explain"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: ["fm-w7e.3"]

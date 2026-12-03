@@ -2,7 +2,7 @@
 id: fm-df9.3
 title: "Keyboard keys for the board: move, open, go to a page, and a list of the keys"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-df9
 blocked_by: ["fm-df9.2"]
