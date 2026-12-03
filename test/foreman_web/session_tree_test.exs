@@ -64,6 +64,30 @@ defmodule ForemanWeb.SessionTreeTest do
     assert Enum.find(tree.waiting, &(&1.id == "question")).href == "/needs-you?card=card-1"
   end
 
+  test "snoozed cards leave the strip but keep their session waiting in the tree" do
+    waiting =
+      entry("builder") |> put_in([:facts, :open_cards], 1) |> Map.put(:cards, [%{id: "card-1"}])
+
+    tree = SessionTree.build([waiting], visible_card_ids: MapSet.new())
+    assert tree.waiting == []
+    assert Enum.find(tree.rows, &(&1.id == "builder")).view.label == "Waiting on you"
+  end
+
+  test "a snoozed waiting session uses the soft badge and its wake time" do
+    facts = %{
+      state: "waiting.question",
+      kind: "build",
+      open_cards: 1,
+      snoozed_until: ~U[2026-12-03 19:00:00Z]
+    }
+
+    view = ForemanWeb.SessionState.view(facts)
+    assert view.label == "Waiting on you"
+    assert view.variant == "soft"
+    assert view.second =~ "snoozed until"
+    assert view.at == facts.snoozed_until
+  end
+
   defp dead(entry, at) do
     %{
       entry

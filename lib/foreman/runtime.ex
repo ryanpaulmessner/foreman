@@ -8,7 +8,7 @@ defmodule Foreman.Runtime do
   def ping(key), do: Foreman.Events.broadcast(:sync_requested, key)
 
   @impl true
-  def init(_) do
+  def init(opts) do
     {:ok, _} =
       DynamicSupervisor.start_link(strategy: :one_for_one, name: Foreman.TicketFiles.Supervisor)
 
@@ -16,7 +16,15 @@ defmodule Foreman.Runtime do
     Foreman.Config.ReloadJob.enqueue()
     send(self(), :tick)
     Process.send_after(self(), :sweep, 300_000)
-    {:ok, %{epoch: Ecto.UUID.generate(), schedules: %{}, jobs: %{}, readers: %{}}}
+
+    {:ok,
+     %{
+       epoch: Ecto.UUID.generate(),
+       schedules: %{},
+       jobs: %{},
+       readers: %{},
+       now: Keyword.get(opts, :now, &DateTime.utc_now/0)
+     }}
   end
 
   @impl true
@@ -58,6 +66,7 @@ defmodule Foreman.Runtime do
   def handle_info(_, state), do: {:noreply, state}
 
   defp reconcile(state, requested \\ :all) do
+    Foreman.Snoozes.reconcile(now: state.now.())
     Foreman.Requests.reconcile_pushes()
     Foreman.Requests.reconcile_open_prs()
     Foreman.Requests.reconcile_merges()

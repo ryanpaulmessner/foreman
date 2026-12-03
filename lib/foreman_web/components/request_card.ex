@@ -11,10 +11,18 @@ defmodule ForemanWeb.RequestCard do
     doc: "the note saved for a busy coordinator (fm-9mm.23); its page handles withdraw-note"
 
   def summary(assigns) do
+    snooze =
+      if assigns.request.state == "pending", do: Foreman.Snoozes.open("card", assigns.request.id)
+
+    assigns = assign(assigns, :snooze, snooze)
+
     ~H"""
     <article id={@id} class="space-y-2 rounded-lg border border-base p-4">
       <div class="flex flex-wrap items-center gap-2 text-xs text-foreground-softer">
         <Badge.badge>{String.replace(@request.state, "_", " ")}</Badge.badge>
+        <span :if={@snooze} data-snooze-until={DateTime.to_iso8601(@snooze.until)}>
+          snoozed until <ForemanWeb.SnoozeUI.time at={@snooze.until} />
+        </span>
         <.ticket_link id={@id <> "-ticket-link"} request={@request} link={@link} />
         <span>{@request.actor}</span>
         <span class="ml-auto"><ForemanWeb.TicketDetail.timestamp at={@request.updated_at} /></span>

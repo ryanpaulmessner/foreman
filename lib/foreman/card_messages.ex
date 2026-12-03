@@ -38,7 +38,10 @@ defmodule Foreman.CardMessages do
     if text?(actor, 200) and (is_nil(session) or text?(session, 500)) and text?(body, 20_000) do
       author = Enum.join(Enum.reject([actor, session], &is_nil/1), @author_separator)
 
-      pending(id, :card_reply, fn request, [record: :message] -> insert(request, author, body) end)
+      pending(id, :card_reply, fn request, [record: :message] ->
+        {:ok, _} = Foreman.Snoozes.wake("card", request.id, :changed)
+        insert(request, author, body)
+      end)
     else
       {:error, :invalid_message}
     end

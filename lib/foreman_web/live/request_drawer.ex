@@ -33,7 +33,7 @@ defmodule ForemanWeb.RequestDrawer do
   end
 
   defp handle_event("open-request-drawer", _, socket) do
-    {:halt, socket |> transition(:open) |> refresh(Foreman.Requests.pending())}
+    {:halt, socket |> transition(:open) |> refresh(Foreman.Requests.pending_visible())}
   end
 
   defp handle_event("close-request-drawer", _, socket),

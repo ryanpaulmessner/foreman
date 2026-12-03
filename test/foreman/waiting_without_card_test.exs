@@ -100,6 +100,24 @@ defmodule Foreman.WaitingWithoutCardTest do
     assert {second.number, second.bead_ids} == {463, ["s-7"]}
   end
 
+  test "snoozed pending cards still cover merge and stuck work" do
+    assert {12, ["s-2"]} in merges()
+    assert {"s-3", "report"} in stuck()
+    now = DateTime.utc_now()
+
+    for id <- ["s-2", "s-3"] do
+      {:ok, request} =
+        Requests.ask({"sample", id}, "decision", %{
+          "facts" => Foreman.DecisionFacts.valid(%{"question" => "Ready?"})
+        })
+
+      {:ok, _} = Foreman.Snoozes.put("card", request.id, DateTime.add(now, 3600), now: now)
+    end
+
+    refute {12, ["s-2"]} in merges()
+    refute {"s-3", "report"} in stuck()
+  end
+
   test "parked tickets are never listed, as PRs or stuck work" do
     refute Enum.any?(merges(), &(elem(&1, 0) == 470))
     refute Enum.any?(stuck(), &(elem(&1, 0) == "s-8"))

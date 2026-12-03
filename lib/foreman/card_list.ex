@@ -58,6 +58,7 @@ defmodule Foreman.CardList do
   event(:open_row)
   event(:close)
   event(:resolved)
+  event(:snoozed)
   event(:resolve_failed)
   event(:line_expired, source: :observed)
   event(:dismiss_line)
@@ -178,6 +179,27 @@ defmodule Foreman.CardList do
 
   invalid(:resolved, from: [:loading, :empty, :closed])
 
+  transition(:snoozed,
+    from: :showing,
+    to: :open,
+    guard: :others_pending?,
+    do: [
+      clear_lines: :your_action,
+      keep_input: :open_card,
+      result_line: :card,
+      open_card: :next,
+      show_rows: :list
+    ]
+  )
+
+  transition(:snoozed,
+    from: :showing,
+    to: :empty,
+    do: [clear_lines: :your_action, keep_input: :open_card, result_line: :card, show_rows: :list]
+  )
+
+  invalid(:snoozed, from: [:loading, :empty, :closed])
+
   transition(:resolve_failed,
     from: :showing,
     to: :failed,
@@ -234,6 +256,7 @@ defmodule Foreman.CardList do
 
   @doc "Your action on the open card took it out of pending; `ids` are the cards still pending."
   def resolved(list, id, ids, line), do: fire(list, :resolved, %{id: id, ids: ids, line: line})
+  def snoozed(list, id, ids, line), do: fire(list, :snoozed, %{id: id, ids: ids, line: line})
 
   @doc "Your action on the open card failed; `error` is the error line info."
   def resolve_failed(list, id, error), do: fire(list, :resolve_failed, %{id: id, error: error})
@@ -266,8 +289,10 @@ defmodule Foreman.CardList do
     end
   end
 
-  defp apply_effect({:show_rows, :list}, list, %{ids: ids}),
-    do: {%{list | order: merge(list.order, list.lines, ids), load_error: false}, []}
+  defp apply_effect({:show_rows, :list}, list, %{ids: ids}) do
+    lines = Map.drop(list.lines, ids)
+    {%{list | order: merge(list.order, lines, ids), lines: lines, load_error: false}, []}
+  end
 
   defp apply_effect({:open_card, :wanted}, list, %{want: id}), do: {%{list | open: id}, []}
   defp apply_effect({:open_card, :first}, list, %{ids: [id | _]}), do: {%{list | open: id}, []}
