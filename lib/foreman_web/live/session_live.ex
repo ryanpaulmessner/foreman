@@ -1,9 +1,9 @@
 defmodule ForemanWeb.SessionLive do
   use ForemanWeb, :live_view
-  alias Foreman.{AgentSessions, PaneCapture, PaneReader, RequestSource, SessionPage}
+  alias Foreman.{AgentSessions, RequestSource, SessionPage}
   alias Foreman.{SessionCaptures, SessionControlPanel, SessionControls, SessionHistory}
   alias Foreman.{SessionPane, SessionResume, SessionsConnection}
-  alias ForemanWeb.{AnsiHtml, RelativeTime, SessionState}
+  alias ForemanWeb.{AnsiHtml, PaneReader, RelativeTime, SessionState}
   alias Fluxon.Components.Button
   import ForemanWeb.TicketDetail, only: [timestamp: 1]
 
@@ -17,8 +17,7 @@ defmodule ForemanWeb.SessionLive do
     {:ok,
      socket
      |> assign(disclosures: %{}, connected: connected?(socket), visible: true)
-     |> assign(reader: PaneReader.__fsm__(:initial), reader_data: PaneReader.data())
-     |> assign(timer: nil, capturing: false, captured: nil, shown: nil, retry_result: nil)
+     |> PaneReader.init()
      |> assign(saved: nil, tmux: SessionsConnection.__fsm__(:initial), tmux_at: nil)
      |> assign(panel: SessionControlPanel.__fsm__(:initial), result: nil, panel_key: nil)
      |> assign(message_form: message_form(), sent: 0)
@@ -37,35 +36,20 @@ defmodule ForemanWeb.SessionLive do
 
   def handle_info(:check_tmux, socket), do: {:noreply, socket |> check_tmux() |> refresh()}
 
-  def handle_info(:pane_tick, socket),
-    do: {:noreply, socket |> assign(timer: nil) |> read(:tick)}
+  def handle_info(:pane_tick, socket), do: {:noreply, PaneReader.tick(socket)}
 
-  # The pane reader (spec Decision 14): the capture runs outside the page process.
-  def handle_async(:pane_capture, {:ok, {:ok, text}}, socket) do
-    hash = PaneCapture.hash(text)
-
-    socket
-    |> assign(capturing: false, captured: {text, hash})
-    |> read({:captured, %{hash: hash, at: DateTime.utc_now()}})
-    |> then(&{:noreply, &1})
-  end
-
-  def handle_async(:pane_capture, _failed, socket) do
-    socket
-    |> assign(capturing: false)
-    |> read(:failed)
-    |> then(&{:noreply, &1})
-  end
+  def handle_async(:pane_capture, result, socket),
+    do: {:noreply, PaneReader.captured(socket, result)}
 
   def handle_event("output-visibility", %{"visible" => visible}, socket),
     do: {:noreply, socket |> assign(visible: visible == true) |> view_pane()}
 
   def handle_event("retry-output", _, socket),
-    do: {:noreply, read(socket, :retry)}
+    do: {:noreply, PaneReader.step(socket, :retry)}
 
   # Try again now (Decision 17): one tmux read; the output reader retries with it.
   def handle_event("retry-tmux", _, socket) do
-    socket = socket |> check_tmux() |> refresh() |> read(:retry)
+    socket = socket |> check_tmux() |> refresh() |> PaneReader.step(:retry)
 
     if socket.assigns.tmux == :tmux_error,
       do: {:noreply, show_result(socket, {:error, "tmux still does not answer."})},
@@ -465,12 +449,12 @@ defmodule ForemanWeb.SessionLive do
   defp legacy_end_reason(%{reason: "park"}), do: "It was parked."
   defp legacy_end_reason(_), do: "The pane closed."
 
-  def terminate(_reason, socket), do: read(socket, :closed)
+  def terminate(_reason, socket), do: PaneReader.step(socket, :closed)
 
   # What the page shows decides whether the pane is read (spec Decision 14).
   defp view_pane(%{assigns: %{row: row}} = socket) do
     if socket.assigns.connected and row do
-      read(
+      PaneReader.step(
         socket,
         {:view,
          %{
@@ -485,57 +469,6 @@ defmodule ForemanWeb.SessionLive do
   end
 
   defp view_pane(socket), do: socket
-
-  defp read(socket, event) do
-    case PaneReader.step(socket.assigns.reader, event, socket.assigns.reader_data) do
-      {:error, _} -> socket
-      {state, effects} -> Enum.reduce(effects, assign(socket, :reader, state), &reader_effect/2)
-    end
-  end
-
-  defp reader_effect({:capture, :pane}, %{assigns: %{capturing: true}} = socket), do: socket
-
-  defp reader_effect({:capture, :pane}, socket) do
-    target = PaneCapture.target(socket.assigns.row)
-
-    socket
-    |> assign(:capturing, true)
-    |> start_async(:pane_capture, fn -> PaneCapture.read(target) end)
-  end
-
-  defp reader_effect({:timer, kind}, socket) do
-    socket = reader_effect({:cancel, :timer}, socket)
-    delay = if kind == :retry, do: 5_000, else: 1_000
-    assign(socket, :timer, Process.send_after(self(), :pane_tick, delay))
-  end
-
-  defp reader_effect({:cancel, :timer}, socket) do
-    if socket.assigns.timer, do: Process.cancel_timer(socket.assigns.timer)
-    assign(socket, :timer, nil)
-  end
-
-  defp reader_effect({:push, :output}, %{assigns: %{captured: {text, hash}}} = socket) do
-    socket
-    |> assign(shown: text, retry_result: nil)
-    |> update(:reader_data, &%{&1 | hash: hash})
-  end
-
-  defp reader_effect({:push, :error}, socket), do: assign(socket, :retry_result, nil)
-
-  defp reader_effect({:push, :still_down}, socket),
-    do: assign(socket, :retry_result, "tmux still does not answer.")
-
-  defp reader_effect({:save, :capture}, %{assigns: %{shown: text, row: row}} = socket)
-       when is_binary(text) do
-    at = DateTime.utc_now()
-
-    case SessionCaptures.save(row.id, text, :poll, at) do
-      {:ok, _} -> update(socket, :reader_data, &%{&1 | saved_hash: &1.hash, saved_at: at})
-      _ -> socket
-    end
-  end
-
-  defp reader_effect(_, socket), do: socket
 
   defp provider(cards) do
     case Enum.find(cards, &(&1.facts["reason"] == "usage_limit")) do
