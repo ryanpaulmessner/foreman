@@ -255,10 +255,15 @@ defmodule Foreman.SessionLaunch do
   end
 
   defp send_line(socket, pane, text, opts) do
-    with {:ok, _} <- tmux(socket, ["send-keys", "-t", pane, "-l", "--", text], opts) do
-      Process.sleep(Keyword.get(opts, :key_delay, 500))
-      with {:ok, _} <- tmux(socket, ["send-keys", "-t", pane, "Enter"], opts), do: :ok
-    end
+    Foreman.PaneTyper.type(
+      socket,
+      pane,
+      "pi",
+      text,
+      &tmux(socket, &1, opts),
+      Keyword.put_new(opts, :key_delay, 500)
+    )
+    |> Foreman.PaneTyper.legacy_result(opts)
   end
 
   defp quote_arg(value), do: "'" <> String.replace(value, "'", "'\\''") <> "'"

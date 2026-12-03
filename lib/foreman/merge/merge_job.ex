@@ -6,11 +6,11 @@ defmodule Foreman.Merge.MergeJob do
   @impl true
   def timeout(_), do: :timer.seconds(60)
   @impl true
-  def perform(%Oban.Job{args: %{"action_id" => id}}),
-    do: run(id, Foreman.Forge.adapter())
+  def perform(%Oban.Job{args: %{"action_id" => id} = args}),
+    do: run(id, Foreman.Forge.adapter(), nil, Map.get(args, "attempt", 1))
 
-  def run(id, adapter, opts \\ nil) do
-    case Merge.claim(id, :merge) do
+  def run(id, adapter, opts \\ nil, attempt \\ 1) do
+    case Merge.claim(id, :merge, attempt) do
       nil -> :ok
       row -> execute(row, adapter, opts)
     end
@@ -27,8 +27,7 @@ defmodule Foreman.Merge.MergeJob do
            # Human-merge repos are merged by a person on GitHub: refuse before any forge IO.
            true <-
              not Foreman.MergePolicy.human_key?(row.repo_key) || {:error, :human_merge_policy},
-           {:ok, snapshot} <- adapter.list(row.remote, Keyword.put(opts, :tracked, [row.number])),
-           :ok <- Merge.validate(snapshot, row),
+           :ok <- validate_when_ready(row, adapter, opts, 6),
            :ok <- weak_guard(row, adapter, caps, opts),
            true <- Merge.configured?(row) || {:error, :config_changed},
            true <-
@@ -42,6 +41,29 @@ defmodule Foreman.Merge.MergeJob do
     end
   rescue
     _ -> Merge.advance(row, :merge_failed, adapter.capabilities(), error: "outcome_unknown")
+  end
+
+  # GitHub may still be computing mergeability after a push. Stay in :merging
+  # for at most six waits; every read validates the approved head again.
+  defp validate_when_ready(row, adapter, opts, waits) do
+    with {:ok, snapshot} <- adapter.list(row.remote, Keyword.put(opts, :tracked, [row.number])) do
+      result = Merge.validate(snapshot, row)
+      pr = Enum.find(snapshot["change_requests"] || [], &(&1["number"] == row.number))
+
+      if result == {:error, :not_mergeable} && pr["mergeable"] == "unknown" do
+        case Merge.Action.step(:merging, :mergeability_unknown, %{waits: waits}) do
+          {:merging, [wait: delay]} ->
+            sleep = Keyword.get(opts, :sleep, &Process.sleep/1)
+            sleep.(delay)
+            validate_when_ready(row, adapter, opts, waits - 1)
+
+          {:merging, [status: :not_mergeable]} ->
+            result
+        end
+      else
+        result
+      end
+    end
   end
 
   defp weak_guard(_, _, %{head_guard: true}, _), do: :ok

@@ -9,7 +9,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
   # A stand-in tmux for the page: the tree check sees an empty server, the controls see
   # `pane`, Claude's prompt is idle and no client is attached. `fail` names commands that fail.
-  defp tmux(pane, fail \\ []) do
+  defp tmux(pane, fail \\ [], harness \\ "claude") do
     test = self()
 
     runner = fn "tmux", args, _ ->
@@ -21,21 +21,33 @@ defmodule ForemanWeb.SessionControlsLiveTest do
       format = Enum.find(args, "", &String.contains?(&1, "pane_id"))
 
       cond do
-        command in fail -> {"failed", 1}
+        command in fail ->
+          {"failed", 1}
+
         # The tree's listing (`Foreman.SessionTargets`): the server answers.
-        format =~ "@build" or is_nil(pane) -> {"", 0}
+        format =~ "@build" or is_nil(pane) ->
+          {"", 0}
+
         # The controls' pane check (`Foreman.SessionPane`).
-        format =~ "pane_current_path" -> {Enum.join([pane, "w", "1", "1", "", ""], "\t"), 0}
+        format =~ "pane_current_path" ->
+          {Enum.join([pane, "w", "1", "1", "", ""], "\t"), 0}
+
         # Focus and the reply path (`Foreman.RequestSource`).
-        command == "list-panes" -> {Enum.join([pane, "@1", "s", "w", "1"], "\t"), 0}
-        command == "capture-pane" -> {@idle_screen, 0}
-        true -> {"", 0}
+        command == "list-panes" ->
+          {Enum.join([pane, "@1", "s", "w", "1"], "\t"), 0}
+
+        command == "capture-pane" ->
+          {if(harness == "pi", do: "───\n\n───\n", else: @idle_screen), 0}
+
+        true ->
+          {"", 0}
       end
     end
 
     Application.put_env(:foreman, :session_controls_tmux,
-      runner: runner,
+      runner: Foreman.TestPromptBox.wrap(runner),
       key_delay: 0,
+      chunk_delay: 0,
       platform: :none
     )
 
@@ -238,7 +250,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
   end
 
   test "Continue's result stays until the session changes", %{conn: conn} do
-    tmux("%5")
+    tmux("%5", [], "pi")
     row = in_state(%{name: "page-build", pane_id: "%5"}, [:usage_limit])
     view = open(conn, row)
     view |> element("#session-control-continue") |> render_click()

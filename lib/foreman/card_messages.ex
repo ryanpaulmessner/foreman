@@ -44,11 +44,15 @@ defmodule Foreman.CardMessages do
     end
   end
 
-  defp deliver(request, %{server: :board, target: window}, text, opts) do
+  defp deliver(request, %{server: :board, target: window} = source, text, opts) do
     case Foreman.Sessions.get({request.repo_key, request.bead_id}) do
       %{session_id: id, window: ^window, state: state} = session
       when id == request.session and state in [:starting, :running, :waiting] ->
-        Foreman.SessionTmux.reply_session(session, text, opts)
+        Foreman.SessionTmux.reply_session(
+          session,
+          text,
+          Keyword.put(opts, :guarded_source, source)
+        )
 
       _ ->
         {:error, :window_gone}
@@ -56,7 +60,11 @@ defmodule Foreman.CardMessages do
   end
 
   defp deliver(%{facts: %{"target" => "external"} = facts}, source, text, opts) do
-    Foreman.SessionTmux.reply_external(facts, text, Keyword.put(opts, :harness, source.harness))
+    Foreman.SessionTmux.reply_external(
+      facts,
+      text,
+      opts |> Keyword.put(:harness, source.harness) |> Keyword.put(:guarded_source, source)
+    )
   end
 
   defp deliver(_request, source, text, opts),
