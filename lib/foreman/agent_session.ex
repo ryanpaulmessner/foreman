@@ -41,6 +41,7 @@ defmodule Foreman.AgentSession do
     field :last_seen_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec
     field :pinned_at, :utc_datetime_usec
+    field :seen_at, :utc_datetime_usec
     field :end_reason, :string
     field :ended_from, :string
   end

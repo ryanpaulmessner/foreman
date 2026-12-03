@@ -85,7 +85,7 @@ defmodule Foreman.SessionOutputObserverTest do
   end
 
   defp assert_one_listing(calls) do
-    assert [["list-panes", "-a", "-F", _]] = calls
+    assert [["list-panes", "-a", "-F", _], ["list-clients", "-F", _]] = calls
     refute Enum.any?(calls, &("capture-pane" in &1))
   end
 

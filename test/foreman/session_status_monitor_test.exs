@@ -117,7 +117,8 @@ defmodule Foreman.SessionStatusMonitorTest do
 
     refute_received :session_write
     commands = calls()
-    assert length(commands) == 1_100
+    assert length(commands) == 1_300
+    assert Enum.count(commands, &("list-clients" in &1)) == 200
     assert Enum.count(commands, &("list-panes" in &1)) == 100
     assert Enum.count(commands, &("capture-pane" in &1)) == 1_000
   end

@@ -25,6 +25,36 @@ defmodule Foreman.AgentSessions do
 
   def get(_), do: nil
 
+  @doc "Record a look, once per lifecycle state change. Uses the existing name-then-row lock order."
+  def mark_seen(id, opts \\ []) do
+    at = Keyword.get(opts, :now) || now()
+    observed = opts[:observed]
+
+    transaction(fn ->
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        row ->
+          current? =
+            is_nil(observed) or
+              (row.ended_at == nil and row.pane_id == observed.pane_id and
+                 row.tmux_server == observed.tmux_server and
+                 row.last_seen_at == observed.last_seen_at)
+
+          if current? and
+               (is_nil(row.seen_at) or DateTime.compare(row.seen_at, row.state_at) == :lt) and
+               (is_nil(row.seen_at) or DateTime.compare(at, row.seen_at) == :gt) do
+            updated = row |> Ecto.Changeset.change(seen_at: at) |> Repo.update!()
+            changed(updated)
+            {:ok, updated}
+          else
+            {:ok, row}
+          end
+      end
+    end)
+  end
+
   @doc "Pin a session on the board; repeating Pin keeps its original place."
   def pin(id, opts \\ []), do: change_pin(id, :pin, Keyword.get(opts, :now) || now())
 

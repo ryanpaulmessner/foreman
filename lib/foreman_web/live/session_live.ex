@@ -18,6 +18,7 @@ defmodule ForemanWeb.SessionLive do
      socket
      |> assign(disclosures: %{}, connected: connected?(socket), visible: true)
      |> PaneReader.init()
+     |> ForemanWeb.SessionSeen.init()
      |> assign(saved: nil, tmux: SessionsConnection.__fsm__(:initial), tmux_at: nil)
      |> assign(panel: SessionControlPanel.__fsm__(:initial), result: nil, panel_key: nil)
      |> assign(message_form: message_form(), sent: 0)
@@ -38,11 +39,18 @@ defmodule ForemanWeb.SessionLive do
 
   def handle_info(:pane_tick, socket), do: {:noreply, PaneReader.tick(socket)}
 
+  def handle_info({:seen_dwell, token}, socket),
+    do: {:noreply, ForemanWeb.SessionSeen.elapsed(socket, token)}
+
   def handle_async(:pane_capture, result, socket),
     do: {:noreply, PaneReader.captured(socket, result)}
 
-  def handle_event("output-visibility", %{"visible" => visible}, socket),
-    do: {:noreply, socket |> assign(visible: visible == true) |> view_pane()}
+  def handle_event("output-visibility", %{"visible" => visible} = params, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(visible: visible == true, focused: params["focused"] == true)
+       |> view_pane()}
 
   def handle_event("retry-output", _, socket),
     do: {:noreply, PaneReader.step(socket, :retry)}
@@ -453,6 +461,8 @@ defmodule ForemanWeb.SessionLive do
 
   # What the page shows decides whether the pane is read (spec Decision 14).
   defp view_pane(%{assigns: %{row: row}} = socket) do
+    socket = ForemanWeb.SessionSeen.view(socket)
+
     if socket.assigns.connected and row do
       PaneReader.step(
         socket,
@@ -603,7 +613,7 @@ defmodule ForemanWeb.SessionLive do
     ~H"""
     <section
       id="session-output"
-      phx-hook=".PaneOutput"
+      phx-hook="PaneOutput"
       class={["bb-term", @reader in [:tmux_error, :retrying] && "bb-term-stale"]}
     >
       <div :if={@reader in [:tmux_error, :retrying]} id="session-output-head" class="bb-term-head">
@@ -643,29 +653,6 @@ defmodule ForemanWeb.SessionLive do
             data-scroll-end
           >{AnsiHtml.to_html(@shown)}</pre>
       <% end %>
-      <script :type={Phoenix.LiveView.ColocatedHook} name=".PaneOutput">
-        export default {
-          mounted() {
-            this.onVisibility = () =>
-              this.pushEvent("output-visibility", {visible: document.visibilityState === "visible"})
-            document.addEventListener("visibilitychange", this.onVisibility)
-            this.onVisibility()
-            this.pin()
-          },
-          reconnected() { this.onVisibility() },
-          beforeUpdate() {
-            const body = this.body()
-            this.atEnd = !body || body.scrollHeight - body.scrollTop - body.clientHeight < 24
-          },
-          updated() { if (this.atEnd) this.pin() },
-          destroyed() { document.removeEventListener("visibilitychange", this.onVisibility) },
-          body() { return this.el.querySelector("[data-scroll-end]") },
-          pin() {
-            const body = this.body()
-            if (body) body.scrollTop = body.scrollHeight
-          }
-        }
-      </script>
     </section>
     """
   end
@@ -674,7 +661,7 @@ defmodule ForemanWeb.SessionLive do
     assigns = assign(assigns, :saved_line, assigns.saved && @saved_lines[assigns.saved.reason])
 
     ~H"""
-    <section id="session-output" phx-hook=".PaneOutput" class="bb-term">
+    <section id="session-output" phx-hook="PaneOutput" class="bb-term">
       <%= if @saved && !AnsiHtml.blank?(@saved.output) do %>
         <div id="session-output-head" class="bb-term-head">
           <span class="bb-dot bb-dot-off" aria-hidden="true"></span>
