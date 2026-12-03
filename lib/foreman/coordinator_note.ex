@@ -12,7 +12,7 @@ defmodule Foreman.CoordinatorNote do
 
       {delivered, skipped, _} =
         Enum.reduce(rows, {[], [], MapSet.new()}, fn row, {delivered, skipped, seen} ->
-          target = Foreman.AgentSessions.target(row)
+          target = Foreman.RequestSource.source(row)
           recipient = %{name: row.name, pane: target.target}
 
           result =
@@ -63,7 +63,7 @@ defmodule Foreman.CoordinatorNote do
       cond do
         is_nil(row) -> {:error, :not_registered}
         row.ended_at -> {:error, :session_ended}
-        true -> deliver(Foreman.AgentSessions.target(row), message, opts)
+        true -> deliver(Foreman.RequestSource.source(row), message, opts)
       end
     else
       _ -> {:error, :invalid_note}
