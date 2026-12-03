@@ -58,11 +58,17 @@ defmodule Foreman.CardMessagesTest do
                  chunk_delay: 0
                )
 
-      assert message.author == "ryan"
-      assert message.body == "Why?"
+      Foreman.QueuedNotes.run(
+        runner: Foreman.TestPromptBox.wrap(runner),
+        key_delay: 0,
+        chunk_delay: 0
+      )
+
+      assert Foreman.QueuedNotes.get(message.id).state == "entered"
       assert typed_text() == "[card question #{r.id}] Why?"
       assert_receive :entered
       assert Requests.get(r.id).state == "pending"
+      Foreman.QueuedNotes.run(now: DateTime.add(DateTime.utc_now(), 11))
     end
 
     assert length(CardMessages.list(r.id)) == 2
@@ -113,7 +119,17 @@ defmodule Foreman.CardMessagesTest do
                chunk_delay: 0
              )
 
-    assert typed_text() == "[card question #{r.id}] Why?"
+    Foreman.QueuedNotes.run(
+      ready: fn _, _ -> :ok end,
+      claim_lock: fn _, fun, _ -> fun.() end,
+      type: fn source, text, _ ->
+        assert source.agent_session_id == Foreman.RequestSource.row(Requests.get(r.id)).id
+        assert text == "[card question #{r.id}] Why?"
+        :entered
+      end
+    )
+
+    assert [%{body: "Why?"}] = CardMessages.list(r.id)
     assert Requests.get(r.id).state == "pending"
   end
 
@@ -143,7 +159,9 @@ defmodule Foreman.CardMessagesTest do
       end
     end
 
-    assert {:error, :window_gone} = CardMessages.ask(r.id, "Why?", runner: runner)
+    assert {:ok, note} = CardMessages.ask(r.id, "Why?")
+    Foreman.QueuedNotes.run(runner: runner)
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
     assert CardMessages.list(r.id) == []
   end
 
@@ -159,17 +177,22 @@ defmodule Foreman.CardMessagesTest do
       end
     end
 
-    assert {:error, :prompt_busy} = CardMessages.ask(r.id, "Why?", runner: runner, key_delay: 0)
+    assert {:ok, note} = CardMessages.ask(r.id, "Why?")
+    Foreman.QueuedNotes.run(runner: runner, key_delay: 0)
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
     assert CardMessages.list(r.id) == []
   end
 
-  test "unknown, gone and busy sessions store no question", %{request: r} do
+  test "unknown sessions cannot queue; gone and busy panes keep the question waiting", %{
+    request: r
+  } do
     assert {:error, :source_unknown} = CardMessages.ask(r.id, "Why?")
 
     asked_by(r, idle(agent_session(name: "build", pane_id: "%42", harness: "claude")))
 
-    assert {:error, :window_gone} =
-             CardMessages.ask(r.id, "Why?", runner: fn _, _, _ -> {"", 0} end)
+    assert {:ok, note} = CardMessages.ask(r.id, "Why?")
+    Foreman.QueuedNotes.run(runner: fn _, _, _ -> {"", 0} end)
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
 
     runner = fn _, args, _ ->
       case Enum.drop(args, 3) do
@@ -178,7 +201,8 @@ defmodule Foreman.CardMessagesTest do
       end
     end
 
-    assert {:error, :prompt_busy} = CardMessages.ask(r.id, "Why?", runner: runner)
+    Foreman.QueuedNotes.run(runner: runner)
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
     assert CardMessages.list(r.id) == []
     assert Requests.get(r.id).state == "pending"
   end

@@ -58,9 +58,9 @@ defmodule ForemanWeb.CardItems do
     update(socket, opts[:ui], &Map.put(&1, id, ui))
   end
 
-  @doc "After a card action: a sent question clears the text box (`Foreman.CardAsk`)."
+  @doc "After Ask: the queue owns the question text, so clear the page's text box."
   def keep_sent(socket, opts, %{"id" => id, "action" => "ask"}, {:ok, _}),
-    do: update(socket, opts[:footers], &CardFooter.step(&1, id, :sent))
+    do: update(socket, opts[:footers], &CardFooter.step(&1, id, :queued))
 
   def keep_sent(socket, _, _, _), do: socket
 
