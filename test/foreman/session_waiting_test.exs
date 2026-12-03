@@ -240,7 +240,7 @@ defmodule Foreman.SessionWaitingTest do
 
     File.write!(
       executable,
-      "#!/bin/sh\nstty -echo\nprintf ready > ready\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> received; done\n"
+      "#!/bin/sh\nexec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} received #{socket} ready received\n"
     )
 
     File.chmod!(executable, 0o700)
@@ -274,7 +274,7 @@ defmodule Foreman.SessionWaitingTest do
     s = s |> Ecto.Changeset.change(workdir: dir) |> Repo.update!()
     {:ok, window} = Foreman.SessionTmux.launch(s, "flow", executable: executable)
     s |> Ecto.Changeset.change(window: window) |> Repo.update!()
-    assert eventually(fn -> File.exists?(Path.join(dir, "ready")) end)
+    {_, 0} = System.cmd("tmux", ["-L", socket, "wait-for", "ready"])
 
     {:ok, permission} =
       Requests.ask({"sample", "s-1"}, "session_waiting", %{
@@ -293,10 +293,10 @@ defmodule Foreman.SessionWaitingTest do
     refute File.exists?(Path.join(dir, "received"))
     assert {:ok, _} = Foreman.SessionWaiting.continue(limited.id)
     assert eventually(fn -> File.exists?(Path.join(dir, "received")) end)
-    assert File.read!(Path.join(dir, "received")) == "continue\n"
+    assert File.read!(Path.join(dir, "received")) == "continue"
     assert {:ok, _} = Sessions.signal({"sample", "s-1"}, s.session_id, :resumed)
     assert {:error, :invalid} = Foreman.SessionWaiting.continue(limited.id)
-    assert File.read!(Path.join(dir, "received")) == "continue\n"
+    assert File.read!(Path.join(dir, "received")) == "continue"
   end
 
   test "Open session switches the latest client to the pane, then brings the terminal forward",

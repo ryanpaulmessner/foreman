@@ -11,11 +11,9 @@ defmodule Foreman.SessionTargets do
     socket =
       Keyword.get(opts, :socket, Application.get_env(:foreman, :external_tmux_socket, "default"))
 
-    # The activity fields feed the lifecycle's output observer in the same call
-    # (`Foreman.AgentSessions.observe_panes/3`); a listing without them still parses.
     format =
       "\#{pane_id}\t\#{window_id}\t\#{session_name}\t\#{window_name}\t\#{pane_active}\t\#{@build}\t\#{@foreman-session}" <>
-        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}"
+        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}\t\#{pane_pid}"
 
     case runner.("tmux", ["-N", "-L", socket, "list-panes", "-a", "-F", format],
            stderr_to_stdout: true
@@ -26,7 +24,7 @@ defmodule Foreman.SessionTargets do
               [pane, window, session, name, active, build, tag | activity] <- [
                 String.split(line, "\t")
               ],
-              activity == [] or length(activity) == 4,
+              length(activity) in [0, 4, 6, 7],
               do:
                 Map.merge(
                   %{
@@ -55,6 +53,19 @@ defmodule Foreman.SessionTargets do
   rescue
     ErlangError -> {:error, :tmux_unavailable}
   end
+
+  defp activity([activity, panes, history, cursor, title, command, pid]),
+    do: Map.put(activity([activity, panes, history, cursor, title, command]), :pid, pid)
+
+  defp activity([activity, panes, history, cursor, title, command]),
+    do: %{
+      activity: activity,
+      panes: panes,
+      history: history,
+      cursor: cursor,
+      title: title,
+      command: command
+    }
 
   defp activity([activity, panes, history, cursor]),
     do: %{activity: activity, panes: panes, history: history, cursor: cursor}

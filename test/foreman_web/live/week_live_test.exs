@@ -31,6 +31,31 @@ defmodule ForemanWeb.WeekLiveTest do
     :ok
   end
 
+  test "expanded tickets keep snoozed cards pending with their wake time", %{conn: conn} do
+    Foreman.Beads.Projection.replace(
+      "work",
+      Jason.encode!(%{
+        id: "snoozed",
+        title: "Later",
+        issue_type: "task",
+        status: "open",
+        kind: "feature"
+      })
+    )
+
+    {:ok, request} =
+      Foreman.Requests.ask({"work", "snoozed"}, "decision", %{
+        "facts" => Foreman.DecisionFacts.valid(%{"question" => "Ready?"})
+      })
+
+    now = DateTime.utc_now()
+    {:ok, _} = Foreman.Snoozes.put("card", request.id, DateTime.add(now, 3600), now: now)
+    {:ok, view, _} = live(conn, "/week")
+    view |> element("#week-toggle-work-snoozed") |> render_click()
+    assert has_element?(view, "#week-request-#{request.id}", "pending")
+    assert has_element?(view, "#week-request-#{request.id} [data-snooze-until]", "snoozed until")
+  end
+
   test "kind sections are ordered, empty ones hidden, and ticket details expand", %{conn: conn} do
     today =
       DateTime.utc_now()

@@ -100,7 +100,8 @@ defmodule Foreman.CLITransport do
     end
   end
 
-  defp confirmed?(request) do
+  @doc "Whether a command uses confirmed delivery and group A exit codes."
+  def confirmed?(request) do
     request["transient"] != true and request["request_kind"] != "session_waiting" and
       (request["action"] in ["ask", "ask_update", "withdraw", "card_reply", "answer"] or
          (request["action"] == "event" and request["kind"] == "epic"))

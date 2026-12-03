@@ -14,7 +14,7 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
   @idle "───\n❯ \n───\n"
 
   setup do
-    {:ok, screen} = Agent.start_link(fn -> @busy end)
+    screen = start_supervised!({Agent, fn -> @busy end})
     test = self()
 
     runner = fn "tmux", args, _ ->
@@ -26,7 +26,12 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
       end
     end
 
-    Application.put_env(:foreman, :session_controls_tmux, runner: runner, key_delay: 0)
+    Application.put_env(:foreman, :session_controls_tmux,
+      runner: Foreman.TestPromptBox.wrap(runner),
+      key_delay: 0,
+      chunk_delay: 0
+    )
+
     # Result lines that expire tell the test instead of waiting 10 s.
     Application.put_env(:foreman, :card_line_timer, fn _, message, _ ->
       send(test, {:card_line_timer, message})
@@ -64,7 +69,38 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     %{request: request, build: AgentSessions.end_session(build), screen: screen}
   end
 
-  defp idle(ctx), do: Agent.update(ctx.screen, fn _ -> @idle end)
+  for {state, text} <- [
+        {"sent_not_started", "fm-epic did not start to work on it."},
+        {"not_entered",
+         "The note to fm-epic was not sent: the text is in the prompt without Enter."}
+      ] do
+    test "the ended session line explains #{state} from its state", %{
+      conn: conn,
+      build: build,
+      request: request
+    } do
+      Foreman.Repo.insert!(%Foreman.QueuedNotes.Note{
+        coordinator_id: build.parent_id,
+        subject_id: build.id,
+        request_id: request.id,
+        kind: "answer",
+        state: unquote(state),
+        text: "A queued answer note",
+        done_at: DateTime.utc_now()
+      })
+
+      {:ok, view, _} = live(conn, "/sessions/#{build.id}")
+      assert has_element?(view, "#session-note", unquote(text))
+    end
+  end
+
+  defp idle(ctx) do
+    Agent.update(ctx.screen, fn _ -> @idle end)
+
+    AgentSessions.live_by_name("fm-epic")
+    |> Ecto.Changeset.change(state: "idle")
+    |> Foreman.Repo.update!()
+  end
 
   defp answer(view, r) do
     view
@@ -134,7 +170,7 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     view |> element("#card-note-withdraw-#{r.id}") |> render_click()
 
     assert has_element?(view, "#card-result-#{r.id}", "The note to fm-epic was not sent.")
-    assert %{state: "withdrawn"} = QueuedNotes.for_request(r.id)
+    assert %{state: "cancelled"} = QueuedNotes.for_request(r.id)
 
     idle(ctx)
     QueuedNotes.run()

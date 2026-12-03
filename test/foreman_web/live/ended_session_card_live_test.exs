@@ -49,7 +49,17 @@ defmodule ForemanWeb.EndedSessionCardLiveTest do
       end
     end
 
-    Application.put_env(:foreman, :session_controls_tmux, runner: runner, key_delay: 0)
+    state = if String.contains?(screen, "esc to interrupt"), do: "working", else: "idle"
+
+    AgentSessions.live_by_name("fm-epic")
+    |> Ecto.Changeset.change(state: state)
+    |> Foreman.Repo.update!()
+
+    Application.put_env(:foreman, :session_controls_tmux,
+      runner: Foreman.TestPromptBox.wrap(runner),
+      key_delay: 0,
+      chunk_delay: 0
+    )
   end
 
   test "the Asked by row says the answer goes to the coordinator", %{conn: conn, request: r} do
@@ -68,12 +78,20 @@ defmodule ForemanWeb.EndedSessionCardLiveTest do
     |> form("#decision-#{r.id}", decision: %{choice: "Keep it"})
     |> render_submit(%{"action" => "answer"})
 
-    assert_received {:typed, typed}
+    typed = typed_text()
     assert typed =~ "[foreman note from board] build-asked ended and cannot resume."
     assert typed =~ "Question: Keep the confirm? Answer: Keep it"
     assert %{state: "answered"} = Requests.get(r.id)
     assert has_element?(view, "#card-result-#{r.id}", "Sent to fm-epic")
     assert has_element?(view, "#card-result-#{r.id}", "as a note with the question.")
+  end
+
+  defp typed_text do
+    receive do
+      {:typed, text} -> text <> typed_text()
+    after
+      0 -> ""
+    end
   end
 
   test "a busy coordinator: the card closes and the note waits for it (fm-9mm.23)",

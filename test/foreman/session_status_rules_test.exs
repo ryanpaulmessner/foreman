@@ -37,6 +37,11 @@ defmodule Foreman.SessionStatusRulesTest do
     end
   end
 
+  test "a timer above the prompt box is working even without the interrupt footer" do
+    screen = File.read!(Path.join(@screens, "working_timer_only.txt"))
+    assert %{status: :working, rule_id: "working_spinner"} = SessionStatusRules.match(screen)
+  end
+
   test "a tool permission matches its live region" do
     screen = File.read!(Path.join(@screens, "tool_permission.txt"))
 

@@ -38,6 +38,8 @@ defmodule ForemanWeb.OpenCard do
   attr :close, :string, default: nil, doc: "the Close card event; no button when nil"
   attr :error, :map, default: nil, doc: "the error line of a failed action (ForemanWeb.CardLines)"
 
+  slot :actions
+
   def card(assigns) do
     request = assigns.request
 
@@ -66,6 +68,9 @@ defmodule ForemanWeb.OpenCard do
             <span class="bb-qhead-time">
               <ForemanWeb.TicketDetail.timestamp at={@request.inserted_at} />
             </span>
+            <%= if @request.facts["source"] != "rule" do %>
+              {render_slot(@actions)}
+            <% end %>
             <button
               :if={@close}
               id={@prefix <> "card-close-" <> @request.id}
@@ -431,8 +436,12 @@ defmodule ForemanWeb.OpenCard do
           phx-disable-with="Opening…"
           variant={if(@inline || @chat? || @limit?, do: "outline", else: "solid")}
         >
-          <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open session
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" />
+          {if @request.facts["source"] == "rule", do: "Focus terminal", else: "Open session"}
         </Button.button>
+        <%= if @request.facts["source"] == "rule" do %>
+          {render_slot(@actions)}
+        <% end %>
         <Button.button
           :if={@limit?}
           id={@prefix <> "continue-" <> @request.id}
@@ -565,6 +574,29 @@ defmodule ForemanWeb.OpenCard do
   attr :error, :map, default: nil
   attr :row_id, :string, default: nil
   slot :inner_block, required: true
+
+  defp footer(%{request: %{facts: %{"source" => "rule"}}} = assigns) do
+    ~H"""
+    <div id={@prefix <> "card-footer-" <> @request.id} class="bb-qfoot">
+      <input type="hidden" name="card_id" value={@request.id} />
+      <ForemanWeb.CardLines.error_line :if={@error} error={@error} />
+      <div class="bb-qrow">
+        {render_slot(@inner_block)}
+        <button
+          :if={Foreman.Requests.withdrawable?(@request)}
+          id={@prefix <> "card-withdraw-" <> @request.id}
+          type="submit"
+          name="action"
+          value="withdraw"
+          class="bb-tbtn"
+          phx-disable-with="Withdrawing…"
+        >
+          <.icon name="hero-archive-box" class="size-3.5" /> Withdraw
+        </button>
+      </div>
+    </div>
+    """
+  end
 
   defp footer(assigns) do
     assigns =

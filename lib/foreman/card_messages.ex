@@ -38,17 +38,24 @@ defmodule Foreman.CardMessages do
     if text?(actor, 200) and (is_nil(session) or text?(session, 500)) and text?(body, 20_000) do
       author = Enum.join(Enum.reject([actor, session], &is_nil/1), @author_separator)
 
-      pending(id, :card_reply, fn request, [record: :message] -> insert(request, author, body) end)
+      pending(id, :card_reply, fn request, [record: :message] ->
+        {:ok, _} = Foreman.Snoozes.wake("card", request.id, :changed)
+        insert(request, author, body)
+      end)
     else
       {:error, :invalid_message}
     end
   end
 
-  defp deliver(request, %{server: :board, target: window}, text, opts) do
+  defp deliver(request, %{server: :board, target: window} = source, text, opts) do
     case Foreman.Sessions.get({request.repo_key, request.bead_id}) do
       %{session_id: id, window: ^window, state: state} = session
       when id == request.session and state in [:starting, :running, :waiting] ->
-        Foreman.SessionTmux.reply_session(session, text, opts)
+        Foreman.SessionTmux.reply_session(
+          session,
+          text,
+          Keyword.put(opts, :guarded_source, source)
+        )
 
       _ ->
         {:error, :window_gone}
@@ -56,7 +63,11 @@ defmodule Foreman.CardMessages do
   end
 
   defp deliver(%{facts: %{"target" => "external"} = facts}, source, text, opts) do
-    Foreman.SessionTmux.reply_external(facts, text, Keyword.put(opts, :harness, source.harness))
+    Foreman.SessionTmux.reply_external(
+      facts,
+      text,
+      opts |> Keyword.put(:harness, source.harness) |> Keyword.put(:guarded_source, source)
+    )
   end
 
   defp deliver(_request, source, text, opts),

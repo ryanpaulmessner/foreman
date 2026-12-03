@@ -1,0 +1,44 @@
+
+⏺ Bash(sleep 10)
+  ⎿  (No output)
+  ⎿  Allowed by auto mode
+
+⏺ done
+
+✻ Brewed for 11s · done 1:29
+  PM
+
+❯ Use Bash with timeout
+  120000 to wait for the
+  readiness file /private/tmp
+  /status-monitor/turn-ready
+  with this command: until
+  test -f /private/tmp/status
+  -monitor/turn-ready; do
+  sleep 2; done. The external
+  test driver will create it
+  in about 65 seconds. Keep
+  the command in the
+  foreground, do not
+  background it. Then say
+  ready.
+
+  Bash(until test -f
+      /private/tmp/status-moni
+      tor/turn-ready; do sleep
+      2; done)
+  ⎿  Running…(58s · timeout
+             2m)
+     (ctrl+b ctrl+b (twice) to
+     run in background)
+
+✽ Tempering… (59s)
+  ⎿  Tip: Use /btw to ask a
+     side question without
+     interrupting Claude
+
+──────────────────────────────
+❯ 
+──────────────────────────────
+  ⏵⏵ auto mode on · esc to …
+

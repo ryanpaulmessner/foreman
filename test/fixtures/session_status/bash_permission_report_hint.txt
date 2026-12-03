@@ -1,0 +1,44 @@
+❯ Use Bash to run sleep 10 in the foreground, then say done.
+
+⏺ Bash(sleep 10)
+  ⎿  (No output)
+  ⎿  Allowed by auto mode
+
+⏺ done
+
+✻ Baked for 11s · done 1:32 PM
+
+❯ Use Bash with timeout 120000 to wait for the readiness file /private/tmp/status-monitor/turn-ready with this command:
+  until test -f /private/tmp/status-monitor/turn-ready; do sleep 2; done. The external test driver will create it in
+  about 65 seconds. Keep the command in the foreground, do not background it. Then say ready.
+
+⏺ Bash(until test -f /private/tmp/status-monitor/turn-ready; do sleep 2; done)
+  ⎿  (No output)
+  ⎿  (timeout 2m)
+  ⎿  Allowed by auto mode
+
+⏺ ready
+
+✻ Churned for 1m 6s · done 1:33 PM
+
+❯ Use Bash to run printf permission-check > /private/tmp/status-monitor/claude-work/permission-check.txt, then say
+  done.
+
+⏺ Bash(printf permission-check > /private/tmp/status-monitor/claude-work/permission-check.txt)
+  ⎿  Waiting…
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+ Write test string to permission-check file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ printf permission-check > /private/tmp/status-monitor/claude-work/permission-check.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /private/tmp/status-monitor/claude-work from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt
+

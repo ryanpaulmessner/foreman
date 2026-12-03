@@ -4,6 +4,8 @@ defmodule ForemanWeb.SessionGrid do
 
   attr :item, :map, required: true
   attr :connection, :atom, required: true
+  attr :prefix, :string, default: ""
+  attr :preview, :boolean, default: true
 
   def card(assigns) do
     assigns =
@@ -15,13 +17,13 @@ defmodule ForemanWeb.SessionGrid do
 
     ~H"""
     <article
-      id={"grid-card-#{@item.id}"}
-      data-grid-live={if !@dead, do: @item.id}
+      id={"#{@prefix}grid-card-#{@item.id}"}
+      data-grid-live={if !@dead and @preview, do: @item.id}
       data-color={@item.view.color}
       class={["bb-grid-card", @dead && "bb-grid-ended"]}
     >
       <.link
-        id={"grid-link-#{@item.id}"}
+        id={"#{@prefix}grid-link-#{@item.id}"}
         navigate={~p"/sessions/#{@item.id}"}
         class="bb-session-row-link"
         aria-label={"Open #{@item.row.name}"}
@@ -33,15 +35,16 @@ defmodule ForemanWeb.SessionGrid do
         <span :if={@item.row.kind != "build"} class="bb-session-kind">
           {if @item.row.kind == "main_coordinator", do: "main", else: "epic"}
         </span>
-        <div class="bb-grid-actions">
+        <div class="bb-session-actions bb-grid-actions">
+          <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
           <ForemanWeb.Panels.button
-            id={"grid-peek-#{@item.id}"}
+            id={"#{@prefix}grid-peek-#{@item.id}"}
             session_id={@item.id}
             name={@item.row.name}
           />
           <button
             :if={!@dead}
-            id={"grid-focus-#{@item.id}"}
+            id={"#{@prefix}grid-focus-#{@item.id}"}
             class="bb-iconbtn bb-grid-focus"
             phx-click="focus"
             phx-value-id={@item.id}
@@ -53,7 +56,7 @@ defmodule ForemanWeb.SessionGrid do
           </button>
         </div>
       </div>
-      <ForemanWeb.SessionState.badge id={"grid-state-#{@item.id}"} view={@item.view} />
+      <ForemanWeb.SessionState.badge id={"#{@prefix}grid-state-#{@item.id}"} view={@item.view} />
       <span :if={@dead} class="text-xs text-foreground-softer">The terminal is closed</span>
       <span :if={@dead and @item.children_live} class="text-xs text-foreground-softer">
         Its builds still run
@@ -63,7 +66,8 @@ defmodule ForemanWeb.SessionGrid do
           <span :if={@item.row.ticket} class="font-mono">{@item.row.ticket}</span> {@item.title}
         </div>
         <div
-          id={"grid-output-#{@item.id}"}
+          :if={@preview}
+          id={"#{@prefix}grid-output-#{@item.id}"}
           phx-update="ignore"
           class="bb-term bb-grid-output"
           data-theme="dark"

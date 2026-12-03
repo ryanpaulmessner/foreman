@@ -55,7 +55,21 @@ defmodule ForemanWeb.SessionState do
         |> second(since("ended ", facts[:ended_at] || facts[:state_at], now))
     end
     |> detail_line(facts, now)
+    |> snooze_line(facts)
   end
+
+  defp snooze_line(%{label: "Waiting on you"} = view, %{snoozed_until: %DateTime{} = at} = facts) do
+    %{
+      view
+      | variant: "soft",
+        second:
+          "snoozed until " <>
+            ForemanWeb.SnoozeUI.clock(at, Map.get(facts, :timezone, "America/Chicago")),
+        at: at
+    }
+  end
+
+  defp snooze_line(view, _), do: view
 
   defp detail_line(view, %{round: round} = facts, now) do
     coordinator = facts[:coordinator] || "The coordinator"
@@ -72,6 +86,9 @@ defmodule ForemanWeb.SessionState do
 
       view.label == "Ended" and not facts[:resumable] ->
         second(view, {(view.second || "Ended") <> " · cannot resume", view.at})
+
+      view.label == "Working" and facts[:status_signal] not in [nil, "activity"] ->
+        if is_nil(round), do: view, else: second(view, {"Round #{round}", nil})
 
       # Coordinators have no review rounds (fm-9mm.21): the detail page passes nil.
       view.label == "Working" and is_nil(round) ->

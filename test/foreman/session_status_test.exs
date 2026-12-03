@@ -20,6 +20,31 @@ defmodule Foreman.SessionStatusTest do
 
   @screens Path.expand("../fixtures/session_status", __DIR__)
 
+  for file <-
+        ~w(idle_after_turn idle_suggestion idle_background_shell idle_background_agent quoted_interrupt_idle) do
+    test "#{file} is idle despite recent activity" do
+      assert %{status: :idle, signal: :screen, rule_id: nil} =
+               SessionStatus.decide(
+                 observation(%{
+                   harness: "claude",
+                   title: "✳ Task",
+                   screen: File.read!(Path.join(@screens, unquote(file) <> ".txt"))
+                 })
+               )
+    end
+  end
+
+  test "a working footer beats the star title" do
+    assert %{status: :working, signal: :rule, rule_id: "working", kind: nil} =
+             SessionStatus.decide(
+               observation(%{
+                 harness: "claude",
+                 title: "✳ Task",
+                 screen: File.read!(Path.join(@screens, "working_spinner.txt"))
+               })
+             )
+  end
+
   test "a live rule wins over the idle title and recent activity" do
     assert %{status: :waiting, kind: :permission, signal: :rule, rule_id: "bash_permission"} =
              SessionStatus.decide(
@@ -43,7 +68,7 @@ defmodule Foreman.SessionStatusTest do
   end
 
   test "quoted dialogs on an idle screen give idle" do
-    assert %{status: :idle, signal: :title} =
+    assert %{status: :idle, signal: :screen} =
              SessionStatus.decide(
                observation(%{
                  harness: "claude",
@@ -108,7 +133,7 @@ defmodule Foreman.SessionStatusTest do
 
   for at <- [999, 1_000] do
     test "report at #{at} is not newer than the last screen change" do
-      assert %{status: :idle, signal: :title} =
+      assert %{status: :working, signal: :activity} =
                SessionStatus.decide(
                  observation(%{
                    harness: "claude",
@@ -119,14 +144,25 @@ defmodule Foreman.SessionStatusTest do
     end
   end
 
-  test "title changes also make a report stale" do
-    assert %{status: :idle, signal: :title} =
+  test "title changes alone do not make a report stale" do
+    assert %{status: :working, signal: :report} =
              SessionStatus.decide(
                observation(%{
                  harness: "claude",
                  title: "✳ Task",
                  title_changed_at: 1_002,
                  report: %{state: :working, kind: nil, seq: 8, at: 1_001}
+               })
+             )
+  end
+
+  test "a screen change makes a report stale even when the activity mark is unchanged" do
+    assert %{status: :working, signal: :activity} =
+             SessionStatus.decide(
+               observation(%{
+                 harness: "claude",
+                 screen_changed_at: 1_002,
+                 report: %{state: :idle, kind: nil, seq: 8, at: 1_001}
                })
              )
   end
@@ -155,8 +191,8 @@ defmodule Foreman.SessionStatusTest do
     end
   end
 
-  test "the idle title beats recent activity" do
-    assert %{status: :idle, signal: :title} =
+  test "the star title alone is not an idle signal" do
+    assert %{status: :working, signal: :activity} =
              SessionStatus.decide(observation(%{harness: "claude", title: "✳ Task"}))
   end
 

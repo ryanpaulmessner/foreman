@@ -9,7 +9,7 @@ defmodule Foreman.Requests do
   def ask(key, kind, params), do: create(key, kind, params)
 
   @doc false
-  def create({repo, _} = key, kind, params) when is_map(params) do
+  def create({repo, _} = key, kind, params, opts \\ []) when is_map(params) do
     transaction(fn ->
       lock(repo)
 
@@ -26,9 +26,15 @@ defmodule Foreman.Requests do
 
         # The asking session is fixed now, never at render (Decision 5).
         agent_session_id =
-          case Foreman.AgentSessions.resolve_asker(params) do
-            {:ok, session} -> Foreman.AgentSessions.card_owner(session, kind, facts, key).id
-            {:unknown, _} -> nil
+          case Keyword.get(opts, :agent_session) do
+            %Foreman.AgentSession{id: id} ->
+              id
+
+            nil ->
+              case Foreman.AgentSessions.resolve_asker(params) do
+                {:ok, session} -> Foreman.AgentSessions.card_owner(session, kind, facts, key).id
+                {:unknown, _} -> nil
+              end
           end
 
         request =
@@ -126,6 +132,7 @@ defmodule Foreman.Requests do
                   |> Ecto.Changeset.change(facts: facts, edited_at: DateTime.utc_now())
                   |> Repo.update!()
 
+                {:ok, _} = Foreman.Snoozes.wake("card", updated.id, :changed)
                 audit(updated, :pending, :update, changes, effects)
                 notify(updated)
                 {:ok, updated}
@@ -195,6 +202,12 @@ defmodule Foreman.Requests do
         {:error, :not_found}
 
       request ->
+        reason =
+          if request.kind == "session_waiting" and request.facts["source"] == "rule" and
+               not Decision.text?(reason),
+             do: "dismissed_from_card",
+             else: reason
+
         if withdrawable?(request),
           do: withdraw(id, request.actor, request.session, reason),
           else: {:error, :forbidden}
@@ -274,6 +287,20 @@ defmodule Foreman.Requests do
   end
 
   def pending_count, do: Repo.aggregate(from(r in Request, where: r.state == "pending"), :count)
+
+  @doc "Pending cards that need attention now; snoozed cards remain pending for agents."
+  def pending_visible do
+    from(r in Request,
+      left_join: s in Foreman.SnoozeRecord,
+      on: s.subject_type == "card" and s.subject_id == r.id and s.state == "snoozed",
+      where: r.state == "pending" and is_nil(s.id),
+      order_by: [r.inserted_at, r.id]
+    )
+    |> Repo.all()
+    |> with_priority()
+    |> Foreman.Requests.Questions.flag()
+    |> Enum.sort_by(&Foreman.Priority.rank(&1.priority))
+  end
 
   @doc "Pending requests by their ticket's priority (missing last), then oldest first."
   def pending do
@@ -493,7 +520,11 @@ defmodule Foreman.Requests do
           do: Foreman.Answers.remember(request)
 
         audit(request, state, event, payload, effects)
-        if state == :pending, do: Foreman.AgentSessions.card_closed(request)
+
+        if state == :pending do
+          {:ok, _} = Foreman.Snoozes.wake("card", request.id, :closed)
+          Foreman.AgentSessions.card_closed(request)
+        end
 
         # R9: an answer to an ended session resumes it or goes to its coordinator, in this
         # transaction; when it cannot be delivered the card stays open.

@@ -61,7 +61,7 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-waiting-capped > :nth-child(n+7) { display: none; }
 .bb-session-wait { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border: 1px solid var(--border-base); border-left: 3px solid var(--primary); border-radius: 8px; background: var(--surface); min-width: 0; transition: background .15s; }
 .bb-session-wait:hover { background: var(--background-sunken); }
-.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 64px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
+.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 104px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
 .bb-session-row:hover { background: var(--background-sunken); }
 .bb-session-row-link { position: absolute; inset: 0; z-index: 1; }
 .bb-session-row-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -72,12 +72,25 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-state { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .bb-session-state > span:first-child { align-items: flex-start; flex-direction: column; gap: 1px; max-width: 100%; }
 .bb-sessions .bb-session-focus { position: relative; z-index: 2; width: 32px; height: 32px; }
+.bb-session-actions { position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; }
+.bb-session-pin { width: 32px; height: 32px; flex-shrink: 0; opacity: 0; }
+.bb-session-row:hover .bb-session-pin,
+.bb-session-row:focus-within .bb-session-pin,
+.bb-grid-card:hover .bb-session-pin,
+.bb-grid-card:focus-within .bb-session-pin { opacity: 1; }
+.bb-session-pin-pinned { opacity: 1; color: var(--primary); }
+.bb-grid-actions { margin-left: auto; }
+.bb-pinned-group { clear: both; }
+.bb-pinned-row .bb-session-name::before { display: none; }
+.bb-session-from { min-width: 0; }
+.bb-pinned-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+@media (hover: none) { .bb-session-pin { opacity: 1; } }
 .bb-session-ended { opacity: .65; }
 .bb-session-unassigned { display: flex; gap: 10px; flex-wrap: wrap; padding: 9px 16px; font-size: 11px; background: var(--background-sunken); color: var(--foreground-soft); }
 @media (max-width: 1100px) {
   .bb-session-waiting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-session-waiting-capped > :nth-child(n+5) { display: none; }
-  .bb-session-row { grid-template-columns: minmax(160px, 1fr) minmax(150px, 1fr) 64px; gap: 3px 8px; padding: 7px 10px; }
+  .bb-session-row { grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) 104px; gap: 3px 8px; padding: 7px 10px; }
   .bb-session-harness { display: none; }
   .bb-session-name { grid-column: 1; grid-row: 1; }
   .bb-session-ticket { grid-column: 1 / 3; grid-row: 2; padding-left: calc(var(--session-depth) * 28px); }

@@ -25,6 +25,45 @@ defmodule Foreman.AgentSessions do
 
   def get(_), do: nil
 
+  @doc "Pin a session on the board; repeating Pin keeps its original place."
+  def pin(id, opts \\ []), do: change_pin(id, :pin, Keyword.get(opts, :now) || now())
+
+  @doc "Prune expired pins, then return pins in pin order, independent of the Show ended filter."
+  def pinned(opts \\ []) do
+    at = Keyword.get(opts, :now) || now()
+    cutoff = DateTime.add(at, -7 * 86400)
+
+    Repo.all(from s in AgentSession, where: not is_nil(s.pinned_at) and s.ended_at <= ^cutoff)
+    |> Enum.each(&change_pin(&1.id, :expire, at))
+
+    Repo.all(
+      from s in AgentSession,
+        where: not is_nil(s.pinned_at),
+        order_by: [asc: s.pinned_at, asc: s.id]
+    )
+  end
+
+  @doc "Remove a session's pin."
+  def unpin(id), do: change_pin(id, :unpin, now())
+
+  defp change_pin(id, event, at) do
+    transaction(fn ->
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        row ->
+          state = if row.pinned_at, do: :pinned, else: :unpinned
+          {next, []} = Foreman.SessionPin.step(state, event, %{expired: pin_expired?(row, at)})
+
+          pinned_at = if next == :pinned, do: row.pinned_at || at
+          row = row |> Ecto.Changeset.change(pinned_at: pinned_at) |> Repo.update!()
+          changed(row)
+          {:ok, row}
+      end
+    end)
+  end
+
   @doc "All identities for a ticket, newest first, including ended sessions."
   def for_ticket({project, ticket}) do
     Repo.all(
@@ -124,6 +163,9 @@ defmodule Foreman.AgentSessions do
     end)
   end
 
+  defp pin_expired?(row, at),
+    do: row.ended_at != nil and DateTime.compare(at, DateTime.add(row.ended_at, 7 * 86400)) != :lt
+
   defp run_effects(nil, row, effects), do: {:ok, row, effects}
 
   defp run_effects(run, row, effects) do
@@ -172,9 +214,18 @@ defmodule Foreman.AgentSessions do
           # A dead session that lives again (Resume): its old save describes the last run.
           if live? and not is_nil(row.ended_at), do: Foreman.SessionCaptures.clear(row.id)
 
+          pinned_at =
+            if row.pinned_at && pin_expired?(row, at) do
+              {:unpinned, []} = Foreman.SessionPin.step(:pinned, :expire, %{expired: true})
+              nil
+            else
+              row.pinned_at
+            end
+
           row =
             row
             |> Ecto.Changeset.change(
+              pinned_at: pinned_at,
               state: SessionLifecycle.dump(to),
               state_at: at,
               ended_at: ended_at,
@@ -411,8 +462,11 @@ defmodule Foreman.AgentSessions do
 
     %{
       state: row.state,
+      status_signal: row.status_signal,
       kind: row.kind,
       open_cards: length(cards),
+      snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
+      timezone: Foreman.Snoozes.timezone(),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
       stage: if(row.project && row.ticket, do: stage(row.project, row.ticket)),
       state_at: row.state_at,
@@ -452,13 +506,80 @@ defmodule Foreman.AgentSessions do
   (`Foreman.SessionTargets.list/1`); rows whose pane is not listed are left to
   `end_missing/2`.
   """
-  def observe_panes(rows, panes, opts \\ []) do
-    for row <- rows,
-        pane = listed(panes, row),
-        mark = pane_mark(pane),
-        do: observe_output(row.id, mark, opts)
+  def observe_panes(rows, panes, history, opts) do
+    Enum.reduce(rows, history, fn row, history ->
+      case listed(panes, row) do
+        nil ->
+          history
 
-    :ok
+        pane ->
+          if pane_mark(pane),
+            do: Foreman.SessionStatusObserver.observe(row, pane, history, opts),
+            else: history
+      end
+    end)
+  end
+
+  @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
+  def observe_status(observed, decision, events, activity, at, pane \\ %{}, cleared \\ []) do
+    transaction(fn ->
+      if observed.project, do: Foreman.SessionWaiting.lock(observed.project)
+
+      case locked(observed.id) do
+        %AgentSession{ended_at: nil} = row
+        when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
+               row.report_seq == observed.report_seq and row.report_at == observed.report_at and
+               row.project == observed.project and row.ticket == observed.ticket ->
+          Foreman.SessionWaiting.clear_rules(row, cleared)
+          Foreman.SessionWaiting.observe_rule(row, decision, pane)
+          row = get(row.id)
+
+          state =
+            Enum.reduce(events, SessionLifecycle.load(row.state), fn event, state ->
+              {next, _effects} = SessionLifecycle.step(state, event, guard_data(row))
+              next
+            end)
+
+          stored = SessionLifecycle.dump(state)
+
+          if decision.signal != :report and decision.status != :waiting do
+            Foreman.SessionWaiting.clear_report(row)
+          end
+
+          attrs = %{
+            state: stored,
+            status_signal: to_string(decision.signal),
+            status_rule: decision.rule_id
+          }
+
+          if Enum.any?(attrs, fn {key, value} -> Map.fetch!(row, key) != value end) do
+            attrs = Map.merge(attrs, %{output_mark: activity.mark, output_at: activity.at})
+
+            attrs =
+              if stored != row.state,
+                do:
+                  Map.put(
+                    attrs,
+                    :state_at,
+                    if(decision.signal == :activity and state == :idle, do: activity.at, else: at)
+                  ),
+                else: attrs
+
+            updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
+
+            if :output_changed in events,
+              do: Foreman.QueuedNotes.observe_target(updated.id, now: at)
+
+            changed(updated)
+            {:ok, updated}
+          else
+            {:ok, row}
+          end
+
+        _ ->
+          {:ok, nil}
+      end
+    end)
   end
 
   defp listed(panes, %{pane_id: pane}) when is_binary(pane),
@@ -827,8 +948,7 @@ defmodule Foreman.AgentSessions do
         where:
           is_nil(s.ended_at) and
             (s.tmux_server == "default" or
-               (s.tmux_server in ^same_servers("default") and s.kind == "build")),
-        select: %{id: s.id, name: s.name, pane_id: s.pane_id, last_seen_at: s.last_seen_at}
+               (s.tmux_server in ^same_servers("default") and s.kind == "build"))
     )
   end
 

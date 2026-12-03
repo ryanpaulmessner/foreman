@@ -217,7 +217,7 @@ defmodule Foreman.SessionResumeTest do
       assert AgentSessions.get(row.id).parent_id == new.id
       note = Foreman.QueuedNotes.open_relaunch(row.id)
       assert note.coordinator_id == new.id
-      assert note.state == "queued"
+      assert note.state == "waiting"
       assert note.text == "[foreman note from board] Relaunch the build for fm-9mm.24 on feat/b."
       calls = calls()
       assert opened(calls)
@@ -236,14 +236,20 @@ defmodule Foreman.SessionResumeTest do
         end
       end
 
-      delivery_opts = [runner: delivery, key_delay: 0]
+      delivery_opts = [runner: Foreman.TestPromptBox.wrap(delivery), key_delay: 0, chunk_delay: 0]
       assert %{waiting: 1, sent: 0} = Foreman.QueuedNotes.run(delivery_opts)
       refute Enum.any?(calls(), &("send-keys" in &1))
       Agent.update(screen, fn _ -> "───\n❯ \n───\n" end)
+      new |> Ecto.Changeset.change(state: "idle") |> Repo.update!()
       assert %{sent: 1} = Foreman.QueuedNotes.run(delivery_opts)
       typed = Enum.filter(calls(), &("-l" in &1))
-      assert [["-N", "-L", "default", "send-keys", "-t", "%42", "-l", "--", text]] = typed
-      assert text == note.text
+
+      assert Enum.all?(
+               typed,
+               &match?(["-N", "-L", "default", "send-keys", "-t", "%42", "-l", "--", _], &1)
+             )
+
+      assert Enum.map_join(typed, &List.last/1) == note.text
       assert %{sent: 0} = Foreman.QueuedNotes.run(delivery_opts)
       refute Enum.any?(calls(), &("send-keys" in &1))
     end
@@ -407,7 +413,7 @@ defmodule Foreman.SessionResumeTest do
 
   describe "relaunch_build/2" do
     test "a live coordinator gets the relaunch note in its pane" do
-      parent = coordinator()
+      parent = coordinator() |> Ecto.Changeset.change(state: "idle") |> Repo.update!()
 
       row =
         ended(
@@ -427,13 +433,16 @@ defmodule Foreman.SessionResumeTest do
       end
 
       assert {:ok, %{coordinator: "fm-epic", resumed: false}} =
-               SessionResume.relaunch_build(row, runner: runner, key_delay: 0)
+               SessionResume.relaunch_build(row,
+                 runner: Foreman.TestPromptBox.wrap(runner),
+                 key_delay: 0,
+                 chunk_delay: 0
+               )
 
       typed = for args <- calls(), "-l" in args, do: List.last(args)
 
-      assert typed == [
+      assert Enum.join(typed) ==
                "[foreman note from board] Relaunch the build for fm-9mm.15 on feat/b."
-             ]
 
       assert %{state: "ended"} = AgentSessions.get(row.id)
     end
@@ -537,6 +546,10 @@ defmodule Foreman.SessionResumeTest do
     end
 
     defp with_tmux(opts) do
+      opts =
+        Keyword.update!(opts, :runner, &Foreman.TestPromptBox.wrap/1)
+        |> Keyword.put(:chunk_delay, 0)
+
       Application.put_env(:foreman, :session_controls_tmux, opts)
 
       on_exit(fn ->
@@ -583,7 +596,7 @@ defmodule Foreman.SessionResumeTest do
     end
 
     test "a build that cannot resume: the coordinator gets the question and the answer, the card closes (acceptance 9)" do
-      parent = coordinator()
+      parent = coordinator() |> Ecto.Changeset.change(state: "idle") |> Repo.update!()
       row = agent_session(name: "stuck", parent_id: parent.id, pane_id: "%5")
       request = card(row)
       {:ok, row, _} = AgentSessions.fire(row, :asked)
@@ -610,7 +623,8 @@ defmodule Foreman.SessionResumeTest do
                })
 
       seen = calls()
-      [typed] = for args <- seen, "-l" in args, do: List.last(args)
+      chunks = for args <- seen, "-l" in args, do: List.last(args)
+      typed = Enum.join(chunks)
 
       assert typed ==
                "[foreman note from board] stuck ended and cannot resume. Ryan answered its card #{request.id}. " <>
@@ -618,7 +632,9 @@ defmodule Foreman.SessionResumeTest do
                  "Full outcome: foreman wait #{request.id}"
 
       # Typed into the coordinator's pane only.
-      assert ["-N", "-L", "default", "send-keys", "-t", "%1", "-l", "--", typed] in seen
+      for chunk <- chunks do
+        assert ["-N", "-L", "default", "send-keys", "-t", "%1", "-l", "--", chunk] in seen
+      end
     end
 
     test "a coordinator that is busy: the answer is saved and the note waits for it (fm-9mm.23)" do
@@ -645,7 +661,7 @@ defmodule Foreman.SessionResumeTest do
 
       assert [] = for(args <- calls(), "send-keys" in args, do: args)
 
-      assert %{state: "queued", coordinator_id: coordinator_id, subject_id: subject_id} =
+      assert %{state: "waiting", coordinator_id: coordinator_id, subject_id: subject_id} =
                Foreman.QueuedNotes.for_request(request.id)
 
       assert {coordinator_id, subject_id} == {parent.id, row.id}

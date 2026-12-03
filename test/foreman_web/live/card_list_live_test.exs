@@ -385,7 +385,7 @@ defmodule ForemanWeb.CardListLiveTest do
     cards: [first | _]
   } do
     {:ok, view, _} = live(conn, "/needs-you")
-    stub(Requests, :pending, fn -> raise DBConnection.ConnectionError, "timeout" end)
+    stub(Requests, :pending_visible, fn -> raise DBConnection.ConnectionError, "timeout" end)
     poll(view)
     assert has_element?(view, "#cards-error", "Could not load cards.")
     assert has_element?(view, "#cards-error", "The database did not answer.")
@@ -402,5 +402,5 @@ defmodule ForemanWeb.CardListLiveTest do
   end
 
   defp copy_original_pending,
-    do: stub(Requests, :pending, fn -> call_original(Requests, :pending, []) end)
+    do: stub(Requests, :pending_visible, fn -> call_original(Requests, :pending_visible, []) end)
 end
