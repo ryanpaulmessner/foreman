@@ -2,7 +2,7 @@
 id: fm-y8g.4
 title: "Exit codes for ask and wait"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-y8g
 blocked_by: ["fm-y8g.2","fm-y8g.3"]
