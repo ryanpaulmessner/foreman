@@ -110,6 +110,96 @@ defmodule Foreman.SessionStatusMonitorTest do
     end
   end
 
+  test "a rule card stores only its dialog and refreshes a changed command" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    history = tick(%{}, "✳ Example", "1", screen: "Private transcript\n" <> screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert is_list(card.facts["dialog_lines"])
+    assert length(card.facts["dialog_lines"]) <= 15
+    text = Enum.join(card.facts["dialog_lines"], "\n")
+    assert text =~ "printf status-capture > bash-demo.txt"
+    refute text =~ "Private transcript"
+    refute text =~ "I created"
+
+    changed =
+      String.replace(screen, "printf status-capture > bash-demo.txt", "ls -la /private/tmp")
+
+    tick(history, "✳ Example", "2", screen: changed)
+    assert [updated] = AgentSessions.open_cards(row.id)
+    assert updated.id == card.id
+    assert Enum.join(updated.facts["dialog_lines"], "\n") =~ "ls -la /private/tmp"
+    refute Enum.join(updated.facts["dialog_lines"], "\n") =~ "printf status-capture"
+  end
+
+  test "a question card excludes the transcript before the dialog boundary" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    tick(%{}, "✳ Example", "1", screen: File.read!("test/fixtures/session_status/question.txt"))
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert is_list(card.facts["dialog_lines"])
+    assert length(card.facts["dialog_lines"]) <= 15
+    text = Enum.join(card.facts["dialog_lines"], "\n")
+    assert text =~ "Which color do you want?"
+    assert text =~ "1. Blue"
+    refute text =~ "Use AskUserQuestion"
+    refute text =~ "Worked for"
+  end
+
+  test "withdraw hides the same dialog until it clears or changes" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert {:ok, _} = Foreman.Requests.withdraw_from_card(card.id, nil)
+    history = tick(history, "✳ Example", "2", screen: screen)
+    assert AgentSessions.open_cards(row.id) == []
+    assert AgentSessions.get(row.id).state == "waiting.permission"
+    history = tick(history, "✳ Example", "3")
+    history = tick(history, "✳ Example", "3")
+    tick(history, "✳ Example", "4", screen: screen)
+    assert [next] = AgentSessions.open_cards(row.id)
+    assert next.id != card.id
+  end
+
+  test "a changed command replaces a withdrawn dialog even after monitor restart" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    tick(%{}, "✳ Example", "1", screen: screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert {:ok, _} = Foreman.Requests.withdraw_from_card(card.id, nil)
+    history = tick(%{}, "✳ Example", "2", screen: screen)
+    assert AgentSessions.open_cards(row.id) == []
+
+    changed =
+      String.replace(screen, "printf status-capture > bash-demo.txt", "ls -la /private/tmp")
+
+    tick(history, "✳ Example", "3", screen: changed)
+    assert [next] = AgentSessions.open_cards(row.id)
+    assert next.id != card.id
+  end
+
+  test "a long dialog is capped at fifteen lines" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+
+    screen =
+      String.replace(
+        screen,
+        " Do you want to proceed?",
+        Enum.map_join(1..20, "\n", &" detail #{&1}") <> "\n Do you want to proceed?"
+      )
+
+    tick(%{}, "✳ Example", "1", screen: screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    assert length(card.facts["dialog_lines"]) == 15
+    assert Enum.join(card.facts["dialog_lines"], "\n") =~ "printf status-capture > bash-demo.txt"
+  end
+
   test "a different permission rule closes the old card after two reads" do
     Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
     row = session("manual", %{project: "sample", ticket: "s-1"})

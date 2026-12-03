@@ -127,40 +127,31 @@ defmodule Foreman.SessionWaiting do
   def observe_rule(row, %{signal: :rule, status: :waiting} = decision, pane)
       when row.tmux_server == "default" and not is_nil(row.project) and
              not is_nil(row.ticket) do
-    if Foreman.AgentSessions.open_cards(row.id) == [] and is_binary(pane[:pid]) do
-      facts = %{
-        "reason" => if(decision.kind == :permission, do: "permission", else: "input"),
-        "target" => "external",
-        "window" => row.pane_id,
-        "pane" => row.pane_id,
-        "pid" => pane.pid,
-        "session_id" => row.id
-      }
+    existing = Foreman.AgentSessions.open_cards(row.id)
+    lines = dialog_lines(decision)
 
-      case Requests.create(
-             {row.project, row.ticket},
-             "session_waiting",
-             %{
-               "session" => row.name,
-               "actor" => row.harness,
-               "facts" => put_title(facts, {row.project, row.ticket})
-             },
-             agent_session: row
-           ) do
-        {:ok, card} ->
+    case Enum.find(
+           existing,
+           &(&1.facts["source"] == "rule" and &1.facts["rule_id"] == decision.rule_id)
+         ) do
+      %Request{} = card ->
+        if card.facts["dialog_lines"] != lines do
           card
-          |> Ecto.Changeset.change(
-            facts:
-              Map.merge(card.facts, %{
-                "source" => "rule",
-                "rule_id" => decision.rule_id
-              })
-          )
+          |> Ecto.Changeset.change(facts: Map.put(card.facts, "dialog_lines", lines))
           |> Repo.update!()
 
-        {:error, _} ->
-          :ok
-      end
+          Foreman.Events.broadcast(:requests_changed, card.id)
+        end
+
+      nil ->
+        dismissed? =
+          Enum.any?(rule_cards(row.id), fn card ->
+            card.state == "withdrawn" and card.facts["pane"] == row.pane_id and
+              card.facts["pid"] == pane[:pid] and rule_matches?(card, decision)
+          end)
+
+        if existing == [] and not dismissed? and is_binary(pane[:pid]),
+          do: create_rule(row, decision, pane, lines)
     end
 
     :ok
@@ -168,11 +159,89 @@ defmodule Foreman.SessionWaiting do
 
   def observe_rule(_, _, _), do: :ok
 
-  @doc "Close only the rule cards confirmed absent by the monitor."
+  defp create_rule(row, decision, pane, lines) do
+    facts = %{
+      "reason" => if(decision.kind == :permission, do: "permission", else: "input"),
+      "target" => "external",
+      "window" => row.pane_id,
+      "pane" => row.pane_id,
+      "pid" => pane.pid,
+      "session_id" => row.id
+    }
+
+    case Requests.create(
+           {row.project, row.ticket},
+           "session_waiting",
+           %{
+             "session" => row.name,
+             "actor" => row.harness,
+             "facts" => put_title(facts, {row.project, row.ticket})
+           },
+           agent_session: row
+         ) do
+      {:ok, card} ->
+        card
+        |> Ecto.Changeset.change(
+          facts:
+            Map.merge(card.facts, %{
+              "source" => "rule",
+              "rule_id" => decision.rule_id,
+              "dialog_lines" => lines
+            })
+        )
+        |> Repo.update!()
+
+      {:error, _} ->
+        :ok
+    end
+  end
+
+  defp dialog_lines(decision) do
+    lines = Map.get(decision, :matched_lines, [])
+
+    lines =
+      if decision.rule_id == "question" do
+        Enum.drop_while(lines, fn line ->
+          not Regex.match?(~r/\A\s*(?:─{3,}\s*\z|[☐☒])/u, line)
+        end)
+      else
+        lines
+      end
+
+    lines |> Enum.take(15) |> Enum.map(&String.trim_trailing/1)
+  end
+
+  @doc "Rule cards still observing a prompt, including a withdrawn dialog not yet cleared."
+  def rule_cards(session_id) do
+    Repo.all(
+      from r in Request,
+        where:
+          r.agent_session_id == ^session_id and r.kind == "session_waiting" and
+            fragment("?->>'source'", r.facts) == "rule" and
+            (r.state == "pending" or
+               (r.state == "withdrawn" and
+                  fragment("COALESCE(?->>'rule_absence', '')", r.facts) != "confirmed"))
+    )
+  end
+
+  @doc "A withdrawn card suppresses only the same dialog; an open card follows its rule."
+  def rule_matches?(card, decision) do
+    decision.signal == :rule and decision.rule_id == card.facts["rule_id"] and
+      (card.state != "withdrawn" or card.facts["dialog_lines"] == dialog_lines(decision))
+  end
+
+  @doc "Apply confirmed rule absence: close open cards and release withdrawn-dialog suppression."
   def clear_rules(row, ids) do
-    for card <- Foreman.AgentSessions.open_cards(row.id),
-        card.id in ids and card.kind == "session_waiting" and card.facts["source"] == "rule" do
-      Requests.resolve(card.id, :facts_changed, %{"reason" => "prompt_cleared"})
+    for card <- rule_cards(row.id), card.id in ids do
+      case card.state do
+        "pending" ->
+          Requests.resolve(card.id, :facts_changed, %{"reason" => "prompt_cleared"})
+
+        "withdrawn" ->
+          card
+          |> Ecto.Changeset.change(facts: Map.put(card.facts, "rule_absence", "confirmed"))
+          |> Repo.update!()
+      end
     end
 
     :ok
@@ -220,7 +289,7 @@ defmodule Foreman.SessionWaiting do
       same ->
         facts =
           same.facts
-          |> Map.delete("rule_id")
+          |> Map.drop(~w(rule_id dialog_lines))
           |> Map.merge(%{"source" => "report", "pane" => row.pane_id})
 
         facts =

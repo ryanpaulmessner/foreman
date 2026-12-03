@@ -99,6 +99,30 @@ defmodule ForemanWeb.RequestCard do
 
   attr :request, :any, required: true
 
+  def waiting_facts(%{request: %{facts: %{"source" => "rule"}}} = assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <h2 class="break-words text-lg font-semibold [overflow-wrap:anywhere]">
+        {session_title(@request)}
+        {if @request.facts["reason"] == "permission",
+          do: " waits at a permission dialog",
+          else: " asks a question in the terminal"}
+      </h2>
+      <div :if={@request.facts["dialog_lines"] not in [nil, []]} class="bb-term">
+        <pre
+          id={"rule-dialog-" <> @request.id}
+          class="bb-term-body"
+          tabindex="0"
+          aria-label="Dialog on screen"
+        >{Enum.join(@request.facts["dialog_lines"], "\n")}</pre>
+      </div>
+      <p class="text-sm text-foreground-softer">
+        Answer it in the terminal. The board does not type this answer.
+      </p>
+    </div>
+    """
+  end
+
   def waiting_facts(assigns) do
     ~H"""
     <div class="space-y-1">
@@ -118,14 +142,6 @@ defmodule ForemanWeb.RequestCard do
         </span>
         <span :if={@request.facts["provider"]}>{" · " <> @request.facts["provider"]}</span>
         <span :if={@request.facts["reset_at"]}>{" · resets " <> @request.facts["reset_at"]}</span>
-      </p>
-      <p :if={@request.facts["source"] == "rule"} class="text-sm">
-        {if @request.facts["reason"] == "permission",
-          do: "It shows a permission dialog.",
-          else: "It asks a question with options."}
-      </p>
-      <p :if={@request.facts["source"] == "rule"} class="text-sm text-foreground-softer">
-        Answer it in the terminal. The board does not type this answer.
       </p>
     </div>
     """

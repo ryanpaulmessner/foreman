@@ -567,6 +567,29 @@ defmodule ForemanWeb.OpenCard do
   attr :row_id, :string, default: nil
   slot :inner_block, required: true
 
+  defp footer(%{request: %{facts: %{"source" => "rule"}}} = assigns) do
+    ~H"""
+    <div id={@prefix <> "card-footer-" <> @request.id} class="bb-qfoot">
+      <input type="hidden" name="card_id" value={@request.id} />
+      <ForemanWeb.CardLines.error_line :if={@error} error={@error} />
+      <div class="bb-qrow">
+        {render_slot(@inner_block)}
+        <button
+          :if={Foreman.Requests.withdrawable?(@request)}
+          id={@prefix <> "card-withdraw-" <> @request.id}
+          type="submit"
+          name="action"
+          value="withdraw"
+          class="bb-tbtn"
+          phx-disable-with="Withdrawing…"
+        >
+          <.icon name="hero-archive-box" class="size-3.5" /> Withdraw
+        </button>
+      </div>
+    </div>
+    """
+  end
+
   defp footer(assigns) do
     assigns =
       assign(assigns,

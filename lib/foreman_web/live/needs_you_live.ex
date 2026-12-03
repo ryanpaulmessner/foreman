@@ -507,7 +507,9 @@ defmodule ForemanWeb.NeedsYouLive do
     versions =
       Map.new(
         pending,
-        &{&1.id, {messages[&1.id], &1.edited_at, &1.similar_question, &1.facts["preview"]}}
+        &{&1.id,
+         {messages[&1.id], &1.edited_at, &1.similar_question, &1.facts["preview"],
+          &1.facts["dialog_lines"]}}
       )
 
     {:ok, pending, versions}

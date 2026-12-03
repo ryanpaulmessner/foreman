@@ -106,10 +106,8 @@ defmodule Foreman.SessionStatusObserver do
         end
 
       rule_absence =
-        for card <- AgentSessions.open_cards(row.id),
-            card.kind == "session_waiting" and card.facts["source"] == "rule",
-            into: %{} do
-          matches? = candidate.signal == :rule and candidate.rule_id == card.facts["rule_id"]
+        for card <- Foreman.SessionWaiting.rule_cards(row.id), into: %{} do
+          matches? = Foreman.SessionWaiting.rule_matches?(card, candidate)
           prior = get_in(previous, [:rule_absence, card.id]) || :empty
 
           {confirmation, _} =

@@ -201,6 +201,12 @@ defmodule Foreman.Requests do
         {:error, :not_found}
 
       request ->
+        reason =
+          if request.kind == "session_waiting" and request.facts["source"] == "rule" and
+               not Decision.text?(reason),
+             do: "dismissed_from_card",
+             else: reason
+
         if withdrawable?(request),
           do: withdraw(id, request.actor, request.session, reason),
           else: {:error, :forbidden}
