@@ -2,7 +2,7 @@
 id: fm-2a4.2
 title: "Snooze a card in Needs you until a set time"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []

@@ -2,7 +2,7 @@
 id: fm-2a4.1
 title: "Pins: keep chosen sessions in a Pinned group on the Sessions page"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []
