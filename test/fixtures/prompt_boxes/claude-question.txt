@@ -1,0 +1,69 @@
+ ▐▛███▛█   Claude Code v2.1.335
+▝▜██████▀  Fable 5.2 · Claude Ultra
+ ▝▝   ▝▝   /private/tmp/box-reader/claude
+
+⚠ Your login expires in 1 day · run /login to renew
+
+❯ Use AskUserQuestion to ask which fixture to check, with options Empty prompt and Short draft. Do not do any other
+  work.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Fixture
+
+Which fixture should be checked?
+
+❯ 1. Empty prompt
+     Check the empty prompt fixture.
+  2. Short draft
+     Check the short draft fixture.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
