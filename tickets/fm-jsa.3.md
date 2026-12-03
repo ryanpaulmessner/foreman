@@ -2,7 +2,7 @@
 id: fm-jsa.3
 title: "The queue holds every message kind and reports the result"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.2","fm-w7e.2"]

@@ -2,7 +2,7 @@
 id: fm-w7e.5
 title: "The board takes status reports from an agent"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: ["fm-w7e.2"]
