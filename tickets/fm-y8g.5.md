@@ -2,7 +2,7 @@
 id: fm-y8g.5
 title: "foreman help from one command table"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-y8g
 blocked_by: []
