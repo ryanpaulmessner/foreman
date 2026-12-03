@@ -25,7 +25,7 @@ defmodule ForemanWeb.PreviewsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active={:previews}>
+    <Layouts.app socket={@socket} panels={@panels} flash={@flash} active={:previews}>
       <div class="mx-auto max-w-5xl p-4 sm:p-8">
         <h1 class="mb-6 text-2xl font-semibold">Orphan previews</h1>
         <div id="orphan-previews" phx-update="stream" class="space-y-3">

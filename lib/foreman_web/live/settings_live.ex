@@ -87,6 +87,8 @@ defmodule ForemanWeb.SettingsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       drawer_state={@drawer_state}
       streams={@streams}
       flash={@flash}
