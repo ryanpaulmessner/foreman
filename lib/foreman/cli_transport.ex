@@ -31,9 +31,9 @@ defmodule Foreman.CLITransport do
     if event == :timed_out and confirmed?(request), do: pace(opts, started)
 
     {event, body} =
-      if event in [:not_sent, :timed_out] and
+      if event in [:not_sent, :timed_out, :rejected] and
            (request["transient"] == true or request["action"] in ["show", "ls", "wait"]),
-         do: {:not_queued, %{}},
+         do: {:not_queued, body},
          else: {event, body}
 
     advance(:sending, event, body, request, opts)
@@ -64,6 +64,14 @@ defmodule Foreman.CLITransport do
          %{"warning" => "foreman refused command: #{error(body)}", "error" => error(body)}
        )}
 
+  defp classify({:ok, %{status: status}}) when status in [401, 403],
+    do: {:rejected, %{failure_kind: :token_rejected}}
+
+  defp classify({:ok, %{status: 413}}), do: {:rejected, %{failure_kind: :too_large}}
+
+  defp classify({:error, :token_unavailable}),
+    do: {:not_sent, %{failure_kind: :token_missing}}
+
   defp classify({:error, :not_sent}), do: {:not_sent, %{}}
 
   defp classify({:error, %Req.TransportError{reason: reason}})
@@ -88,7 +96,7 @@ defmodule Foreman.CLITransport do
         persist = Keyword.get(opts, :spool, &spool(&1, opts))
         saved = bounded(fn -> persist.(request) end, remaining(opts), :error)
         result = if saved == :ok, do: :saved, else: :failed
-        advance(next, result, %{}, request, opts)
+        advance(next, result, body, request, opts)
     end
   end
 
@@ -109,7 +117,7 @@ defmodule Foreman.CLITransport do
       started = opts[:clock].()
 
       case classify(send_request(request, opts, reply_limit)) do
-        {event, body} when event in [:accepted, :refused, :conflict] ->
+        {event, body} when event in [:accepted, :refused, :conflict, :rejected] ->
           advance(:confirming, event, body, request, opts)
 
         _ ->
@@ -178,19 +186,42 @@ defmodule Foreman.CLITransport do
 
   defp result(:saved, body, _request), do: Map.put(body, "kind", "saved")
 
-  defp result(kind, body, request) do
+  defp result(delivery_kind, body, request) do
+    {kind, body} = Map.pop(body, :failure_kind, delivery_kind)
+
     message =
       case kind do
-        :queued -> "foreman unavailable; event spooled for replay"
-        :not_saved -> "foreman and spool unavailable; event not saved; agent may continue"
-        :unknown -> "command sent; no answer received; the board may have saved it"
-        :unavailable -> "foreman unavailable; command was not queued"
-        :refused -> Enum.join(Enum.reject([body["warning"], body["message"]], &is_nil/1), "; ")
-        :out_of_order -> "command out of order; current stage: #{body["stage"]}"
+        :token_missing ->
+          "FOREMAN_TOKEN_FILE is unset or unreadable; " <> queue_message(delivery_kind)
+
+        :token_rejected ->
+          "board rejected the token; stop and report; " <> queue_message(delivery_kind)
+
+        :too_large ->
+          "command is too large; send less; " <> queue_message(delivery_kind)
+
+        :queued ->
+          "foreman unavailable; event spooled for replay"
+
+        :not_saved ->
+          "foreman and spool unavailable; event not saved; agent may continue"
+
+        :unknown ->
+          "command sent; no answer received; the board may have saved it"
+
+        :unavailable ->
+          "foreman unavailable; command was not queued"
+
+        :refused ->
+          Enum.join(Enum.reject([body["warning"], body["message"]], &is_nil/1), "; ")
+
+        :out_of_order ->
+          "command out of order; current stage: #{body["stage"]}"
       end
 
     hint =
       case kind do
+        :token_missing -> "zsh -i -c 'foreman ...'"
         kind when kind in [:queued, :unknown] -> "foreman wait #{request["request_id"]}"
         :out_of_order -> body["next_command"] || "foreman show #{request["id"]} --overlay --json"
         _ -> body["next_command"] || "foreman help"
@@ -208,6 +239,9 @@ defmodule Foreman.CLITransport do
       do: body,
       else: Map.put(body, "request_id", request["request_id"])
   end
+
+  defp queue_message(:queued), do: "command queued for replay"
+  defp queue_message(_), do: "command was not queued"
 
   defp http(request, opts) do
     url = Keyword.get(opts, :url, System.get_env("FOREMAN_URL", "http://127.0.0.1:4747"))
@@ -230,6 +264,7 @@ defmodule Foreman.CLITransport do
         ] ++ Keyword.get(opts, :req_options, [])
       )
     else
+      {:error, :token_unavailable} -> {:error, :token_unavailable}
       _ -> {:error, :not_sent}
     end
   rescue

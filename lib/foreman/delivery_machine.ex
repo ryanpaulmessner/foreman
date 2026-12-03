@@ -6,10 +6,12 @@ defmodule Foreman.DeliveryMachine do
   state(:confirming)
   state(:spooling_not_reached)
   state(:spooling_after_timeout)
+  state(:spooling_rejected)
   state(:finished)
   event(:accepted, source: :claimed)
   event(:conflict, source: :claimed)
   event(:refused, source: :claimed)
+  event(:rejected, source: :claimed)
   event(:not_queued, source: :claimed)
   event(:not_sent, source: :claimed)
   event(:timed_out, source: :claimed)
@@ -23,6 +25,7 @@ defmodule Foreman.DeliveryMachine do
   transition(:refused, from: :sending, to: :finished, do: [reply: :refused])
   transition(:not_queued, from: :sending, to: :finished, do: [reply: :unavailable])
   transition(:not_sent, from: :sending, to: :spooling_not_reached, do: [persist: :request])
+  transition(:rejected, from: :sending, to: :spooling_rejected, do: [persist: :request])
 
   transition(:timed_out,
     from: :sending,
@@ -35,6 +38,7 @@ defmodule Foreman.DeliveryMachine do
   transition(:accepted, from: :confirming, to: :finished, do: [reply: :saved])
   transition(:refused, from: :confirming, to: :finished, do: [reply: :refused])
   transition(:conflict, from: :confirming, to: :finished, do: [reply: :out_of_order])
+  transition(:rejected, from: :confirming, to: :spooling_rejected, do: [persist: :request])
 
   transition(:budget_ended,
     from: :confirming,
@@ -47,6 +51,9 @@ defmodule Foreman.DeliveryMachine do
   transition(:saved, from: :spooling_after_timeout, to: :finished, do: [reply: :unknown])
   transition(:failed, from: :spooling_after_timeout, to: :finished, do: [reply: :unknown])
 
+  transition(:saved, from: :spooling_rejected, to: :finished, do: [reply: :queued])
+  transition(:failed, from: :spooling_rejected, to: :finished, do: [reply: :not_saved])
+
   def confirmed?(data, _payload), do: Map.get(data, :confirmed, false)
 
   invalid(
@@ -54,6 +61,7 @@ defmodule Foreman.DeliveryMachine do
       :accepted,
       :conflict,
       :refused,
+      :rejected,
       :not_queued,
       :not_sent,
       :timed_out,

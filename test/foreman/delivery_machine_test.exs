@@ -6,6 +6,10 @@ defmodule Foreman.DeliveryMachineTest do
         {:confirming, :refused, :finished, [reply: :refused]},
         {:confirming, :conflict, :finished, [reply: :out_of_order]},
         {:confirming, :budget_ended, :spooling_after_timeout, [persist: :request]},
+        {:sending, :rejected, :spooling_rejected, [persist: :request]},
+        {:confirming, :rejected, :spooling_rejected, [persist: :request]},
+        {:spooling_rejected, :saved, :finished, [reply: :queued]},
+        {:spooling_rejected, :failed, :finished, [reply: :not_saved]},
         {:sending, :not_queued, :finished, [reply: :unavailable]},
         {:sending, :conflict, :finished, [reply: :out_of_order]},
         {:sending, :refused, :finished, [reply: :refused]},
@@ -30,6 +34,8 @@ defmodule Foreman.DeliveryMachineTest do
   for {state, events} <- [
         {:confirming, [:not_sent, :timed_out, :not_queued, :saved, :failed]},
         {:sending, [:budget_ended]},
+        {:spooling_rejected, [:accepted, :refused, :rejected, :timed_out]},
+        {:finished, [:rejected]},
         {:spooling_after_timeout, [:accepted, :refused, :conflict, :budget_ended]},
         {:finished, [:accepted, :refused, :conflict, :timed_out, :budget_ended, :saved, :failed]}
       ],
