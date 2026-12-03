@@ -38,15 +38,19 @@ defmodule ForemanWeb.NoteLine do
       <% {state, _} when state in ["entered", "sent_started", "sent_not_started"] -> %>
         Sent to {@name}
         <ForemanWeb.TicketDetail.timestamp at={@sent_at} />, as a note with the question.
-      <% {state, _} when state in ["failed_while_typing", "not_entered"] -> %>
+      <% {"not_entered", _} -> %>
+        {@what} to {@name} was not sent: the text is in the prompt without Enter.
+      <% {"failed_while_typing", _} -> %>
         {@what} to {@name} may not have been sent: {failure(@note.reason)}.
       <% {state, _} when state in ["cancelled", "expired", "session_ended"] -> %>
         {@what} to {@name} was not sent.
     <% end %>
+    <%= if @note.state == "sent_not_started" do %>
+      {@name} did not start to work on it.
+    <% end %>
     """
   end
 
-  defp failure("not_entered"), do: "the text is in the prompt without Enter"
   defp failure("typing_failed"), do: "tmux stopped while the board typed it"
   defp failure(_), do: "the board stopped while it typed it"
 
