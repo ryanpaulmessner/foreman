@@ -63,3 +63,13 @@ and fixed the timer-without-token-count case.
 
 Tests also derive changed-selection and ANSI-color variants from these captures.
 Those variants are test inputs, not additional real captures.
+
+## Long queued message
+
+`long_prompt_box.txt` is a styled `capture-pane -p -e` from Claude Code 2.1.335,
+recorded on 2026-12-03 in `msg-queue-scratch`, pane `%2`, at 120 by 69.
+The prompt holds a 1900-byte queued message without Enter. Its top border lies
+outside the last twelve nonempty rows. The status reader formerly fell back to
+activity and marked the agent working while the board typed. The regression
+requires idle from screen evidence. No draft was deleted or submitted after this
+failed attempt. The scratch process was stopped by PID.

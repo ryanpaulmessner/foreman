@@ -1,64 +1,66 @@
 defmodule Foreman.QueuedNotes do
-  @moduledoc """
-  Notes for a coordinator that was busy (fm-9mm.23), on the `Foreman.QueuedNote` machine.
-
-  When the board must type a note into a coordinator's pane (the R9 answer to an ended
-  build's card, a Relaunch build note) and the prompt is mid-turn, `queue/1` saves the
-  note in the caller's transaction. `run/1` is the note monitor's check: each waiting
-  note whose coordinator row is live is claimed (saved as `sending` in its own
-  transaction), then typed through the same idle-and-empty prompt test as every other
-  reply (`Foreman.SessionTmux.reply_source/3`). One note per coordinator per check, in
-  the order they were saved. A note is typed at most once: a claimed attempt that did
-  not finish is failed, never retried. A note stays bound to its coordinator row: when
-  that row ends, the note waits for it to resume and never goes to another session.
-
-  Options of `run/1` go to tmux (`:runner`, `:socket`, `:key_delay`), over the
-  `:session_controls_tmux` setting the answer path uses; `:now` sets the clock.
-  """
+  @moduledoc "Durable pane messages, claimed before typing and never replayed after a key."
   import Ecto.Query
   alias Foreman.{AgentSession, QueuedNote, Repo}
   alias Foreman.QueuedNotes.Note
 
-  @open ~w(queued sending)
+  @open ~w(waiting typing entered)
+  @kinds ~w(answer relaunch card_question message note_to_all cli_send)
 
   @doc """
-  Saves a waiting note. `attrs`: `kind` ("answer" or "relaunch"), `coordinator`
-  (its `AgentSession` row), `text` (the whole message), and `subject_id` and
-  `request_id` when known. A Relaunch build note for a build that already has one
-  waiting returns that note. Returns `{:ok, note}`.
+  Store a message. Target is a session, or `%{session: session, request_id: id}`
+  (optionally `subject_id`). Sender is a session or nil for Ryan. Text includes its tag.
+  Hold is `:default`, `:infinity`, or seconds. Defaults: broadcast 600 s, CLI 60 s,
+  otherwise unlimited. `:now` in opts supplies a clock for deterministic callers.
   """
-  def queue(%{kind: kind, coordinator: %AgentSession{} = coordinator, text: text} = attrs)
-      when kind in ["answer", "relaunch"] and is_binary(text) do
-    case kind == "relaunch" && open_relaunch(attrs[:subject_id]) do
-      %Note{} = note ->
-        {:ok, note}
+  def enqueue(target, sender, kind, text, hold, opts \\ [])
 
-      _ ->
-        :queued = QueuedNote.__fsm__(:initial)
-        now = DateTime.utc_now()
+  def enqueue(%AgentSession{} = target, sender, kind, text, hold, opts),
+    do: enqueue(%{session: target}, sender, kind, text, hold, opts)
 
-        note =
-          Repo.insert!(%Note{
-            kind: kind,
-            state: "queued",
-            coordinator_id: coordinator.id,
-            subject_id: attrs[:subject_id],
-            request_id: attrs[:request_id],
-            text: text,
-            inserted_at: now,
-            updated_at: now
-          })
+  def enqueue(%{session: %AgentSession{} = target} = attrs, sender, kind, text, hold, opts)
+      when kind in @kinds do
+    now = now(opts)
 
-        notify(note, &Foreman.Events.broadcast/2)
-        {:ok, note}
+    with {:ok, text} <- Foreman.ChatPrompt.typed(text) do
+      note =
+        Repo.insert!(%Note{
+          kind: kind,
+          state: to_string(QueuedNote.__fsm__(:initial)),
+          coordinator_id: target.id,
+          sender_id: sender && sender.id,
+          request_id: attrs[:request_id],
+          subject_id: attrs[:subject_id],
+          text: text,
+          hold_until: hold_until(kind, hold, now),
+          inserted_at: now,
+          updated_at: now
+        })
+
+      notify(note, notifier(opts))
+      {:ok, note}
     end
   end
 
-  @doc "True while `note` waits or is being typed."
-  def waiting?(%{state: state}), do: state in @open
-  def waiting?(_), do: false
+  defp hold_until("note_to_all", :default, now), do: DateTime.add(now, 600, :second)
+  defp hold_until("cli_send", :default, now), do: DateTime.add(now, 60, :second)
+  defp hold_until(_, hold, _) when hold in [:default, :infinity, nil], do: nil
 
-  @doc "The open (waiting or being typed) Relaunch build note of build `subject_id`, or nil."
+  defp hold_until(_, seconds, now) when is_integer(seconds) and seconds >= 0,
+    do: DateTime.add(now, seconds, :second)
+
+  @doc "Compatibility entry point for answer and relaunch notes."
+  def queue(%{kind: kind, coordinator: coordinator, text: text} = attrs)
+      when kind in ["answer", "relaunch"] do
+    case kind == "relaunch" && open_relaunch(attrs[:subject_id]) do
+      %Note{} = note -> {:ok, note}
+      _ -> enqueue(Map.put(attrs, :session, coordinator), nil, kind, text, :infinity)
+    end
+  end
+
+  def get(id), do: Repo.get(Note, id)
+  def waiting?(%{state: state}), do: state in ["waiting", "typing"]
+  def waiting?(_), do: false
   def open_relaunch(nil), do: nil
 
   def open_relaunch(subject_id) do
@@ -69,20 +71,29 @@ defmodule Foreman.QueuedNotes do
     )
   end
 
-  @doc "The note saved for card `request_id`, with its coordinator, or nil."
+  @doc "The latest answer note for a card; card questions do not replace its result line."
   def for_request(request_id) do
-    Repo.one(from n in Note, where: n.request_id == ^request_id, preload: :coordinator)
+    Repo.one(
+      from n in Note,
+        where: n.request_id == ^request_id and n.kind == "answer",
+        order_by: [desc: n.id],
+        limit: 1,
+        preload: :coordinator
+    )
   end
 
-  @doc "Notes saved for the cards `ids`, by card id, with their coordinators."
   def for_requests([]), do: %{}
 
   def for_requests(ids) do
-    Repo.all(from n in Note, where: n.request_id in ^ids, preload: :coordinator)
+    Repo.all(
+      from n in Note,
+        where: n.request_id in ^ids and n.kind == "answer",
+        order_by: n.id,
+        preload: :coordinator
+    )
     |> Map.new(&{&1.request_id, &1})
   end
 
-  @doc "Notes about session `subject_id`, newest first, with their coordinators."
   def for_subject(subject_id) do
     Repo.all(
       from n in Note,
@@ -92,168 +103,247 @@ defmodule Foreman.QueuedNotes do
     )
   end
 
-  @doc "You stopped a waiting note. `{:ok, note}` or `{:error, :invalid | :not_found}`."
   def withdraw(id) do
     transaction(fn ->
-      with %Note{} = note <- locked(id),
-           {next, [save: :withdrawn]} <-
-             QueuedNote.step(QueuedNote.load(note.state), :withdraw, %{}) do
-        {:ok, save(note, state: to_string(next), done_at: DateTime.utc_now())}
-      else
-        nil -> {:error, :not_found}
-        {:error, _} -> {:error, :invalid}
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        note ->
+          case move(note, :withdraw, DateTime.utc_now(), []) do
+            ^note -> {:error, :invalid}
+            updated -> {:ok, updated}
+          end
       end
     end)
   end
 
-  @doc """
-  One check: types at most one waiting note per live coordinator whose prompt is idle,
-  and fails attempts that did not finish. A note whose coordinator is busy costs one
-  read-only prompt check: no row write and no board event. Returns
-  `%{sent: n, waiting: n, failed: n}`, or `{:error, reason}` in a preview, which never
-  types. `:notify` (`fun(kind, key)`) replaces `Foreman.Events.broadcast/2`.
-  """
+  @doc "Recover unfinished attempts once at worker startup; never replay them."
+  def recover(opts \\ []) do
+    transaction(fn ->
+      Repo.all(from n in Note, where: n.state in ["typing", "entered"], lock: "FOR UPDATE")
+      |> Enum.each(&move(&1, :restart, now(opts), opts))
+    end)
+  end
+
+  @doc "One check, at most one attempt per pane. :ready and :type replace external boundaries."
   def run(opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write() do
-      # Tests and the preview point tmux at stand-ins, as for every answer (`Requests`).
       opts = Keyword.merge(Application.get_env(:foreman, :session_controls_tmux, []), opts)
-      now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
 
       notes =
         Repo.all(from n in Note, where: n.state in @open, order_by: n.id, preload: :coordinator)
 
       {_, counts} =
-        Enum.reduce(notes, {MapSet.new(), %{sent: 0, waiting: 0, failed: 0}}, fn note, acc ->
-          check(note, now, opts, acc)
+        Enum.reduce(notes, {MapSet.new(), %{sent: 0, waiting: 0, failed: 0}}, fn note,
+                                                                                 {tried, counts} ->
+          key = pane_key(note.coordinator)
+          result = check(note, opts, not MapSet.member?(tried, key))
+          tried = if result == :attempted, do: MapSet.put(tried, key), else: tried
+
+          counter =
+            case get(note.id).state do
+              state
+              when state in ["entered", "sent_started", "sent_not_started"] and
+                     result == :attempted ->
+                :sent
+
+              state when state in ["failed_while_typing", "not_entered"] ->
+                :failed
+
+              _ ->
+                :waiting
+            end
+
+          {tried, Map.update!(counts, counter, &(&1 + 1))}
         end)
 
       counts
     end
   end
 
-  defp check(note, now, opts, {tried, counts}) do
-    count = fn result -> Map.update!(counts, result, &(&1 + 1)) end
+  defp check(note, opts, may_type) do
+    if note.state == "entered", do: observe_target(note.coordinator_id, opts)
 
-    if MapSet.member?(tried, note.coordinator_id) do
-      {tried, count.(:waiting)}
-    else
-      case QueuedNote.step(QueuedNote.load(note.state), {:tick, tick(note, now)}, %{}) do
-        {_, [save: :claim, type: :note]} ->
-          tried = MapSet.put(tried, note.coordinator_id)
-          {tried, count.(try_note(note, now, opts))}
+    note =
+      transaction(fn ->
+        current = locked(note.id)
+        move(current, {:tick, tick(current, now(opts), false)}, now(opts), opts)
+      end)
 
-        {_, [save: :lost]} ->
-          {tried, count.(if(claim(note.id, now, opts) == :failed, do: :failed, else: :waiting))}
+    if note.state == "waiting" and may_type do
+      target = Repo.get!(AgentSession, note.coordinator_id)
+      source = Foreman.RequestSource.source(target)
+      ready = Keyword.get(opts, :ready, &Foreman.SessionTmux.prompt_ready/2)
 
-        _ ->
-          {tried, count.(:waiting)}
-      end
-    end
-  end
-
-  defp tick(note, now),
-    do: %{
-      now: now,
-      coordinator_live: is_nil(note.coordinator.ended_at),
-      claimed_at: note.claimed_at
-    }
-
-  # A read-only prompt check first, so a busy coordinator costs no write; the claim is
-  # still saved before any key is typed, and the typing path checks the prompt again.
-  defp try_note(note, now, opts) do
-    with :ok <-
-           Foreman.SessionTmux.prompt_ready(Foreman.RequestSource.source(note.coordinator), opts),
-         {:claimed, note} <- claim(note.id, now, opts) do
-      attempt(note, opts)
-    else
-      :failed -> :failed
-      _ -> :waiting
-    end
-  end
-
-  # Saves the claim before any key is typed, so a crash cannot type the note twice. The
-  # claim and its release are not shown, so they send no board event.
-  defp claim(id, now, opts) do
-    transaction(fn ->
-      with %Note{} = note <- locked(id, :skip_locked) do
-        coordinator = Repo.get!(AgentSession, note.coordinator_id)
-        note = %{note | coordinator: coordinator}
-
-        case QueuedNote.step(QueuedNote.load(note.state), {:tick, tick(note, now)}, %{}) do
-          {next, [save: :claim, type: :note]} ->
-            note = save(note, [state: to_string(next), claimed_at: now], nil)
-            {:claimed, %{note | coordinator: coordinator}}
-
-          {next, [save: :lost]} ->
-            save(note, [state: to_string(next), reason: "lost", done_at: now], notifier(opts))
-            :failed
+      if idle?(target) and ready.(source, opts) == :ok do
+        case claim(note.id, opts) do
+          %Note{state: "typing"} = claimed ->
+            attempt(claimed, Foreman.RequestSource.source(claimed.coordinator), opts)
+            :attempted
 
           _ ->
-            :skip
+            :waiting
         end
       else
-        _ -> :skip
+        :waiting
+      end
+    else
+      :waiting
+    end
+  end
+
+  defp claim(id, opts) do
+    note = get(id)
+    target = Repo.get!(AgentSession, note.coordinator_id)
+    lock = Keyword.get(opts, :claim_lock, &Foreman.SessionTmux.with_source_lock/3)
+    lock.(Foreman.RequestSource.source(target), fn -> claim_locked(id, target, opts) end, opts)
+  end
+
+  defp claim_locked(id, target, opts) do
+    transaction(fn ->
+      # Serialize claims for identities sharing a pane, without holding a transaction while typing.
+      Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        "message_queue:" <> inspect(pane_key(target))
+      ])
+
+      note = locked(id)
+
+      occupied =
+        Repo.exists?(
+          from n in Note,
+            join: s in AgentSession,
+            on: s.id == n.coordinator_id,
+            where:
+              n.id != ^id and n.state in ["typing", "entered"] and
+                s.tmux_server == ^target.tmux_server and
+                fragment("COALESCE(?, ?::text)", s.pane_id, s.id) ==
+                  ^(target.pane_id || target.id)
+        )
+
+      case move(
+             note,
+             {:tick,
+              tick(note, now(opts), idle?(target) and same_target?(target) and not occupied)},
+             now(opts),
+             opts
+           ) do
+        %Note{state: "typing"} = claimed when note.state == "waiting" ->
+          %{claimed | coordinator: target}
+
+        _ ->
+          nil
       end
     end)
   end
 
-  # Types a claimed note. Only a failure after the prompt check passed can have left text
-  # in the pane; any earlier failure typed nothing, so the note waits again, unannounced.
-  defp attempt(note, opts) do
-    source = Foreman.RequestSource.source(note.coordinator)
-    now = DateTime.utc_now()
-
-    {event, changes, result} =
-      case Foreman.SessionTmux.reply_source(source, note.text, [{:tag_typing, true} | opts]) do
-        :ok ->
-          {:typed, [done_at: now], :sent}
-
-        {:error, {:typing, _}} ->
-          {:typing_failed, [reason: "typing_failed", done_at: now], :failed}
-
-        {:error, _} ->
-          {:not_idle, [claimed_at: nil], :waiting}
-      end
-
-    notify = if result == :waiting, do: nil, else: notifier(opts)
+  defp attempt(note, source, opts) do
+    type = Keyword.get(opts, :type, &Foreman.SessionTmux.type_source/3)
+    result = type.(source, note.text, opts)
 
     transaction(fn ->
-      with %Note{state: "sending"} = current <- locked(note.id),
-           {next, [save: _]} <- QueuedNote.step(:sending, event, %{}) do
-        save(current, [{:state, to_string(next)} | changes], notify)
-      end
-
-      result
+      current = locked(note.id)
+      move(current, result, now(opts), opts)
     end)
+
+    if result == :entered, do: observe_target(note.coordinator_id, opts)
   end
 
-  defp notifier(opts), do: Keyword.get(opts, :notify, &Foreman.Events.broadcast/2)
+  @doc "Observe a target's stored working state; output alone is not a start."
+  def observe_target(target_id, opts \\ []) do
+    target = Repo.get!(AgentSession, target_id)
 
+    if target.state == "working" do
+      transaction(fn ->
+        Repo.all(
+          from n in Note,
+            where: n.coordinator_id == ^target_id and n.state == "entered",
+            lock: "FOR UPDATE"
+        )
+        |> Enum.each(fn note ->
+          if DateTime.compare(target.state_at, note.claimed_at) != :lt do
+            # The observer may run between Enter and saving its result.
+            at =
+              if DateTime.compare(target.state_at, note.entered_at) == :lt,
+                do: note.entered_at,
+                else: target.state_at
+
+            move(note, {:started, %{now: at, entered_at: note.entered_at}}, now(opts), opts)
+          end
+        end)
+      end)
+    end
+
+    :ok
+  end
+
+  defp tick(note, now, ready) do
+    target = Repo.get!(AgentSession, note.coordinator_id)
+
+    card_closed =
+      note.kind == "card_question" and is_binary(note.request_id) and
+        Repo.exists?(
+          from r in Foreman.Requests.Request,
+            where: r.id == ^note.request_id and r.state != "pending"
+        )
+
+    %{
+      now: now,
+      kind: note.kind,
+      live: is_nil(target.ended_at),
+      ready: ready and idle?(target),
+      hold_until: note.hold_until,
+      claimed_at: note.claimed_at,
+      entered_at: note.entered_at,
+      card_closed: card_closed
+    }
+  end
+
+  defp move(note, event, now, opts) do
+    case QueuedNote.step(QueuedNote.load(note.state), event, %{}) do
+      {next, [{:save, reason} | _]} ->
+        changes =
+          case reason do
+            :claim -> [claimed_at: now]
+            :release -> [claimed_at: nil]
+            :entered -> [entered_at: now]
+            _ -> [done_at: now, reason: to_string(reason)]
+          end
+
+        updated =
+          note
+          |> Ecto.Changeset.change([state: to_string(next), updated_at: now] ++ changes)
+          |> Repo.update!()
+
+        if reason not in [:claim, :release], do: notify(updated, notifier(opts))
+        updated
+
+      _ ->
+        note
+    end
+  end
+
+  defp same_target?(target) do
+    current = Repo.get!(AgentSession, target.id)
+
+    Map.take(current, [:pane_id, :tmux_server, :harness]) ==
+      Map.take(target, [:pane_id, :tmux_server, :harness])
+  end
+
+  defp idle?(%{ended_at: nil, state: state}), do: state in ["idle", "waiting.question"]
+  defp idle?(_), do: false
+  defp pane_key(target), do: {target.tmux_server, target.pane_id || target.id}
+  defp now(opts), do: Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+  defp notifier(opts), do: Keyword.get(opts, :notify, &Foreman.Events.broadcast/2)
   defp locked(id), do: Repo.one(from n in Note, where: n.id == ^id, lock: "FOR UPDATE")
 
-  # Another check holding the row is typing it: leave it alone.
-  defp locked(id, :skip_locked),
-    do: Repo.one(from n in Note, where: n.id == ^id, lock: "FOR UPDATE SKIP LOCKED")
-
-  # `notify` is nil for changes no page shows (the claim and its release).
-  defp save(note, changes, notify \\ &Foreman.Events.broadcast/2) do
-    note =
-      note
-      |> Ecto.Changeset.change(Keyword.put(changes, :updated_at, DateTime.utc_now()))
-      |> Repo.update!()
-
-    if notify, do: notify(note, notify)
-    note
-  end
-
-  # Pages that show the note reload: the card's Needs you and the session pages.
   defp notify(%Note{request_id: id}, notify) when is_binary(id),
     do: notify.(:requests_changed, id)
 
   defp notify(%Note{subject_id: id}, notify) when is_binary(id),
     do: notify.(:sessions_changed, id)
 
-  defp notify(_, _), do: :ok
+  defp notify(%Note{coordinator_id: id}, notify), do: notify.(:sessions_changed, id)
 
   defp transaction(fun) do
     {:ok, result} = Repo.transaction(fun)

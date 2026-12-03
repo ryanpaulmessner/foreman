@@ -3,7 +3,7 @@ defmodule Foreman.SessionStatus do
   Pure, single-read session status decision. It does not change the lifecycle.
 
   Times are seconds on the same clock, supplied by the caller. `activity.at` is
-  when `activity.mark` last changed; the caller compares marks. `title_changed_at`
+  when `activity.mark` last changed; the caller compares marks. `screen_changed_at`
   defaults to that time. `report` is nil or the last accepted report, including
   its state, kind, sequence counter and time. Report counters are accepted or
   rejected at ingestion, not here.
@@ -32,7 +32,7 @@ defmodule Foreman.SessionStatus do
             nil | %{state: status(), kind: kind(), seq: non_neg_integer(), at: number()},
           required(:activity) => %{mark: term(), at: number()},
           required(:now) => number(),
-          optional(:title_changed_at) => number()
+          optional(:screen_changed_at) => number()
         }
   @shells ~w(sh bash zsh fish dash ksh tcsh csh nu pwsh powershell ash)
 
@@ -61,7 +61,7 @@ defmodule Foreman.SessionStatus do
 
   defp fresh_report?(%{harness: harness, report: %{at: at}} = input)
        when harness in ["claude", "pi"] do
-    at > max(input.activity.at, Map.get(input, :title_changed_at, input.activity.at))
+    at > max(input.activity.at, Map.get(input, :screen_changed_at, input.activity.at))
   end
 
   defp fresh_report?(_input), do: false

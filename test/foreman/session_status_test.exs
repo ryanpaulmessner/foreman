@@ -144,14 +144,25 @@ defmodule Foreman.SessionStatusTest do
     end
   end
 
-  test "title changes also make a report stale" do
-    assert %{status: :working, signal: :activity} =
+  test "title changes alone do not make a report stale" do
+    assert %{status: :working, signal: :report} =
              SessionStatus.decide(
                observation(%{
                  harness: "claude",
                  title: "✳ Task",
                  title_changed_at: 1_002,
                  report: %{state: :working, kind: nil, seq: 8, at: 1_001}
+               })
+             )
+  end
+
+  test "a screen change makes a report stale even when the activity mark is unchanged" do
+    assert %{status: :working, signal: :activity} =
+             SessionStatus.decide(
+               observation(%{
+                 harness: "claude",
+                 screen_changed_at: 1_002,
+                 report: %{state: :idle, kind: nil, seq: 8, at: 1_001}
                })
              )
   end

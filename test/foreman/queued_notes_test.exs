@@ -110,7 +110,7 @@ defmodule Foreman.QueuedNotesTest do
 
     assert typed() == []
 
-    assert %{state: "queued", kind: "answer", coordinator_id: coordinator_id} =
+    assert %{state: "waiting", kind: "answer", coordinator_id: coordinator_id} =
              QueuedNotes.for_request(request.id)
 
     assert coordinator_id == parent.id
@@ -118,7 +118,7 @@ defmodule Foreman.QueuedNotesTest do
     # Still mid-turn: the check types nothing.
     QueuedNotes.run(ctx.opts)
     assert typed() == []
-    assert %{state: "queued"} = QueuedNotes.for_request(request.id)
+    assert %{state: "waiting"} = QueuedNotes.for_request(request.id)
 
     screen(ctx, @idle)
     QueuedNotes.run(ctx.opts)
@@ -129,7 +129,7 @@ defmodule Foreman.QueuedNotesTest do
                 "Question: Keep the line? Answer: Keep it Full outcome: foreman wait #{request.id}"}
            ]
 
-    assert %{state: "sent", done_at: %DateTime{}} = QueuedNotes.for_request(request.id)
+    assert %{state: "entered", entered_at: %DateTime{}} = QueuedNotes.for_request(request.id)
 
     # Never twice.
     QueuedNotes.run(ctx.opts)
@@ -144,7 +144,7 @@ defmodule Foreman.QueuedNotesTest do
     screen(ctx, "───\n❯ half a sentence\n───\n")
     QueuedNotes.run(ctx.opts)
     assert typed() == []
-    assert %{state: "queued"} = QueuedNotes.for_request(request.id)
+    assert %{state: "waiting"} = QueuedNotes.for_request(request.id)
   end
 
   test "a coordinator that ends keeps the note waiting, and another session with its name does not get it",
@@ -159,7 +159,7 @@ defmodule Foreman.QueuedNotesTest do
 
     QueuedNotes.run(ctx.opts)
     assert typed() == []
-    assert %{state: "queued"} = QueuedNotes.for_request(request.id)
+    assert %{state: "waiting"} = QueuedNotes.for_request(request.id)
   end
 
   test "tmux failing after the text went in fails the note, and it is not typed again", ctx do
@@ -177,7 +177,9 @@ defmodule Foreman.QueuedNotesTest do
     screen(ctx, @idle)
     QueuedNotes.run(Keyword.put(ctx.opts, :runner, runner))
     assert [{"%1", _}] = typed()
-    assert %{state: "failed", reason: "typing_failed"} = QueuedNotes.for_request(request.id)
+
+    assert %{state: "failed_while_typing", reason: "typing_failed"} =
+             QueuedNotes.for_request(request.id)
 
     QueuedNotes.run(ctx.opts)
     assert typed() == []
@@ -189,12 +191,12 @@ defmodule Foreman.QueuedNotesTest do
     {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Keep it"})
     note = QueuedNotes.for_request(request.id)
     old = DateTime.add(DateTime.utc_now(), -Foreman.QueuedNote.stale_after() - 5, :second)
-    note |> Ecto.Changeset.change(state: "sending", claimed_at: old) |> Repo.update!()
+    note |> Ecto.Changeset.change(state: "typing", claimed_at: old) |> Repo.update!()
 
     screen(ctx, @idle)
     QueuedNotes.run(ctx.opts)
     assert typed() == []
-    assert %{state: "failed", reason: "lost"} = QueuedNotes.for_request(request.id)
+    assert %{state: "failed_while_typing", reason: "lost"} = QueuedNotes.for_request(request.id)
   end
 
   test "a note you stop is not typed", ctx do
@@ -203,7 +205,7 @@ defmodule Foreman.QueuedNotesTest do
     {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Keep it"})
     note = QueuedNotes.for_request(request.id)
 
-    assert {:ok, %{state: "withdrawn"}} = QueuedNotes.withdraw(note.id)
+    assert {:ok, %{state: "cancelled"}} = QueuedNotes.withdraw(note.id)
     assert {:error, :invalid} = QueuedNotes.withdraw(note.id)
 
     screen(ctx, @idle)
@@ -224,7 +226,7 @@ defmodule Foreman.QueuedNotesTest do
 
     assert {:ok, %{queued: true}} = SessionResume.relaunch_build(build, ctx.opts)
     assert typed() == []
-    assert [%{state: "queued", kind: "relaunch"}] = QueuedNotes.for_subject(build.id)
+    assert [%{state: "waiting", kind: "relaunch"}] = QueuedNotes.for_subject(build.id)
 
     QueuedNotes.run(ctx.opts)
 
@@ -232,7 +234,7 @@ defmodule Foreman.QueuedNotesTest do
              {"%1", "[foreman note from board] Relaunch the build for fm-9mm.23 on feat/stuck."}
            ]
 
-    assert [%{state: "sent"}] = QueuedNotes.for_subject(build.id)
+    assert [%{state: "entered"}] = QueuedNotes.for_subject(build.id)
   end
 
   test "two notes for one coordinator go one per check", ctx do
@@ -247,7 +249,7 @@ defmodule Foreman.QueuedNotesTest do
     QueuedNotes.run(ctx.opts)
     assert [{"%1", text}] = typed()
     assert text =~ first.id
-    assert %{state: "queued"} = QueuedNotes.for_request(second.id)
+    assert %{state: "waiting"} = QueuedNotes.for_request(second.id)
   end
 
   test "the worker timer runs a check on each tick", ctx do
@@ -261,7 +263,7 @@ defmodule Foreman.QueuedNotesTest do
     send(pid, :tick)
     _ = :sys.get_state(pid)
     assert [{"%1", _}] = typed()
-    assert %{state: "sent"} = QueuedNotes.for_request(request.id)
+    assert %{state: "entered"} = QueuedNotes.for_request(request.id)
   end
 
   test "the preview never types a note", ctx do
@@ -274,7 +276,7 @@ defmodule Foreman.QueuedNotesTest do
 
     assert {:error, _} = QueuedNotes.run(ctx.opts)
     assert typed() == []
-    assert %{state: "queued"} = QueuedNotes.for_request(request.id)
+    assert %{state: "waiting"} = QueuedNotes.for_request(request.id)
   end
 
   describe "board events (review r1)" do
@@ -304,7 +306,7 @@ defmodule Foreman.QueuedNotesTest do
       assert broadcasts() == []
       assert typed() == []
       after_checks = QueuedNotes.for_request(request.id)
-      assert %{state: "queued", claimed_at: nil} = after_checks
+      assert %{state: "waiting", claimed_at: nil} = after_checks
       assert after_checks.updated_at == before.updated_at
     end
 
@@ -314,7 +316,7 @@ defmodule Foreman.QueuedNotesTest do
       {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Keep it"})
 
       # Idle for the read-only check, busy for the check right before typing.
-      {:ok, captures} = Agent.start_link(fn -> [@idle, @busy] end)
+      captures = start_supervised!({Agent, fn -> [@idle, @busy] end}, id: :captures)
 
       runner = fn "tmux", args, opts ->
         if "capture-pane" in args do
@@ -327,7 +329,7 @@ defmodule Foreman.QueuedNotesTest do
       QueuedNotes.run(Keyword.put(ctx.opts, :runner, runner))
       assert typed() == []
       assert broadcasts() == []
-      assert %{state: "queued", claimed_at: nil} = QueuedNotes.for_request(request.id)
+      assert %{state: "waiting", claimed_at: nil} = QueuedNotes.for_request(request.id)
     end
 
     test "sending broadcasts once, for the card", ctx do
@@ -339,7 +341,7 @@ defmodule Foreman.QueuedNotesTest do
       QueuedNotes.run(ctx.opts)
       assert [{"%1", _}] = typed()
       assert broadcasts() == [{:requests_changed, request.id}]
-      assert %{state: "sent"} = QueuedNotes.for_request(request.id)
+      assert %{state: "entered"} = QueuedNotes.for_request(request.id)
     end
   end
 end

@@ -36,7 +36,8 @@ defmodule Foreman.SessionStatusRules do
   end
 
   defp prompt_box(lines) do
-    bottom = lines |> Enum.reject(&(String.trim(&1) == "")) |> Enum.take(-12)
+    bottom = Enum.reject(lines, &(String.trim(&1) == ""))
+    oldest_base = max(length(bottom) - 12, 0)
 
     boundaries =
       bottom
@@ -45,7 +46,7 @@ defmodule Foreman.SessionStatusRules do
       |> Enum.take(-2)
 
     case boundaries do
-      [{_, top}, {_, base}] when base > top + 1 ->
+      [{_, top}, {_, base}] when base > top + 1 and base >= oldest_base ->
         if Regex.match?(~r/\A\s*❯/u, Enum.at(bottom, top + 1)) do
           %{above: Enum.take(bottom, top), footer: Enum.drop(bottom, base + 1)}
         end
