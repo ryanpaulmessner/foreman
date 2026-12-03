@@ -130,6 +130,13 @@ defmodule Foreman.CLI do
         :ignore ->
           :ok
       end
+      |> case do
+        {_, body} ->
+          if "--json" in args, do: IO.puts(Jason.encode!(body)), else: diagnostics(body)
+
+        :ok ->
+          :ok
+      end
     end
 
     0
@@ -150,7 +157,12 @@ defmodule Foreman.CLI do
             Foreman.CLITransport.deliver(request, opts)
           end
 
+        if "--json" not in args, do: diagnostics(body)
+
         cond do
+          not json? and body["kind"] in ["queued", "unknown", "not_saved"] ->
+            IO.puts(body["request_id"])
+
           request["action"] == "session_capture" and code == 0 and is_nil(body["warning"]) ->
             :ok
 
@@ -253,10 +265,26 @@ defmodule Foreman.CLI do
   defp wait_timeout(%{"ids" => ids}, body), do: Map.put(body, "ids", ids)
   defp wait_timeout(_request, body), do: body
 
+  defp diagnostics(%{"kind" => "saved"}), do: :ok
+  defp diagnostics(body) when not is_map_key(body, "kind"), do: :ok
+
+  defp diagnostics(body) do
+    IO.puts(:stderr, "error: #{body["message"]}")
+    IO.puts(:stderr, "hint: #{body["hint"]}")
+  end
+
   defp warn(args, message) do
-    if "--json" in args or List.first(args) == "wait",
-      do: IO.puts(Jason.encode!(%{warning: message})),
-      else: IO.puts("warning: " <> message)
+    kind =
+      if String.starts_with?(message, "foreman unavailable"), do: "unavailable", else: "usage"
+
+    body = %{kind: kind, message: message, warning: message, hint: "foreman help"}
+
+    if "--json" in args or List.first(args) == "wait" do
+      IO.puts(Jason.encode!(body))
+    else
+      IO.puts(:stderr, "error: " <> message)
+      IO.puts(:stderr, "hint: foreman help")
+    end
 
     0
   end
@@ -273,13 +301,13 @@ defmodule Foreman.CLI do
   defp format(%{"error" => "not_pending", "state" => state}),
     do: "Card cannot be updated; current state: #{state}"
 
-  defp format(%{"error" => code, "message" => message}),
-    do: code <> ": " <> message
+  defp format(%{"standing_answer" => _} = body), do: Jason.encode!(body)
 
   defp format(%{"error" => "card_unclear", "missing" => missing}),
     do: "card_unclear: Missing " <> Enum.join(missing, ", ")
 
-  defp format(%{"standing_answer" => _} = body), do: Jason.encode!(body)
+  defp format(%{"error" => code, "message" => message}),
+    do: code <> ": " <> message
 
   defp format(%{"warning" => warning}), do: "warning: " <> warning
 

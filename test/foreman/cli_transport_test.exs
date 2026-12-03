@@ -22,7 +22,50 @@ defmodule Foreman.CLITransportTest do
         else: Application.delete_env(:foreman, :token_file)
     end)
 
-    :ok
+    %{token: path}
+  end
+
+  test "built escript reports unknown when a board receives the write but never replies", %{
+    token: token
+  } do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, {_, port}} = :inet.sockname(listener)
+    on_exit(fn -> :gen_tcp.close(listener) end)
+    parent = self()
+
+    start_supervised!(
+      {Task,
+       fn ->
+         {:ok, socket} = :gen_tcp.accept(listener)
+         {:ok, bytes} = :gen_tcp.recv(socket, 0, 5_000)
+         send(parent, {:received, bytes})
+
+         receive do
+           :close -> :gen_tcp.close(socket)
+         end
+       end}
+    )
+
+    {output, status} =
+      System.cmd(Path.expand("foreman"), ["progress", "s-1", "working", "--json"],
+        env: [
+          {"FOREMAN_URL", "http://127.0.0.1:#{port}"},
+          {"FOREMAN_TOKEN_FILE", token},
+          {"PGHOST", "127.0.0.1"},
+          {"PGPORT", "1"},
+          {"FOREMAN_DATABASE_URL", nil},
+          {"DATABASE_URL", nil}
+        ],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0
+    assert_receive {:received, "POST /api/commands " <> _}
+    body = Jason.decode!(output)
+    assert body["kind"] == "unknown"
+    assert body["hint"] == "foreman wait #{body["request_id"]}"
+    assert body["warning"] == body["message"]
+    refute body["message"] =~ "not saved"
   end
 
   test "every CLI write verb reaches the API, including drafts and cross-repo links" do
@@ -152,7 +195,8 @@ defmodule Foreman.CLITransportTest do
                  3
       end)
 
-    assert Jason.decode!(output) == %{"stage" => "queued", "allowed" => ["dispatch", "abandon"]}
+    assert %{"stage" => "queued", "allowed" => ["dispatch", "abandon"], "kind" => "out_of_order"} =
+             Jason.decode!(output)
   end
 
   test "app unavailable writes directly to Postgres and still exits zero" do

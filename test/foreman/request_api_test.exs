@@ -75,7 +75,7 @@ defmodule Foreman.RequestAPITest do
     ]
 
     wire = capture_io(fn -> assert CLI.run(args, opts) == 0 end) |> Jason.decode!()
-    assert wire == %{"delivered" => [], "skipped" => []}
+    assert wire == %{"delivered" => [], "skipped" => [], "kind" => "saved"}
   end
 
   test "update CLI edits the existing card and returns a terminal refusal with state" do
@@ -511,7 +511,11 @@ defmodule Foreman.RequestAPITest do
                  ) == 0
         end)
 
-      assert Jason.decode!(output) == %{"id" => "a", "state" => state, "ids" => ["a", "b"]}
+      assert Jason.decode!(output) == %{
+               "id" => "a",
+               "state" => state,
+               "ids" => ["a", "b"]
+             }
     end
   end
 
@@ -536,7 +540,7 @@ defmodule Foreman.RequestAPITest do
                  Jason.decode!(output)
       end)
 
-    assert warning == ""
+    assert warning == "error: foreman refused command: not_found\nhint: foreman help\n"
   end
 
   test "wait --any retains the snapshot through an outage until the deadline" do
@@ -578,7 +582,10 @@ defmodule Foreman.RequestAPITest do
         end)
 
       assert Jason.decode!(output) == %{
-               "warning" => "foreman unavailable; read was not queued",
+               "warning" => "foreman unavailable; command was not queued",
+               "message" => "foreman unavailable; command was not queued",
+               "kind" => "unavailable",
+               "hint" => "foreman help",
                "ids" => ["a", "b"]
              }
     end)
