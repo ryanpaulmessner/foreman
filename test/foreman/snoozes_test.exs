@@ -19,6 +19,80 @@ defmodule Foreman.SnoozesTest do
     }
   end
 
+  test "stale Undo cannot wake a replacement time or a new snooze", %{
+    request: request,
+    now: now,
+    until: until
+  } do
+    {:ok, original} = Snoozes.put("card", request.id, until, now: now)
+    expected = {original.id, original.until}
+    {:ok, replacement} = Snoozes.put("card", request.id, DateTime.add(until, 3600), now: now)
+    assert {:error, :stale} = Snoozes.wake("card", request.id, :wake, expected: expected)
+    assert Snoozes.open("card", request.id) == replacement
+    {:ok, _} = Snoozes.wake("card", request.id)
+    {:ok, current} = Snoozes.put("card", request.id, until, now: now)
+    assert {:error, :stale} = Snoozes.wake("card", request.id, :wake, expected: expected)
+    assert Snoozes.open("card", request.id) == current
+  end
+
+  for kind <- ~w(decision review_ui batch chore push open_pr merge session_waiting) do
+    test "#{kind} cards stay pending while snoozed", %{now: now, until: until} do
+      request =
+        Foreman.Repo.insert!(%Foreman.Requests.Request{
+          repo_key: "sample",
+          bead_id: "s-1",
+          kind: unquote(kind),
+          actor: "pi",
+          state: "pending",
+          facts: %{}
+        })
+
+      assert {:ok, _} = Snoozes.put("card", request.id, until, now: now)
+      refute Enum.any?(Requests.pending_visible(), &(&1.id == request.id))
+      assert Requests.get(request.id).state == "pending"
+      assert {:ok, _} = Snoozes.wake("card", request.id)
+      assert Enum.any?(Requests.pending_visible(), &(&1.id == request.id))
+    end
+  end
+
+  test "CLI wait returns pending while snoozed and the answer after resolution", %{
+    request: request,
+    now: now,
+    until: until
+  } do
+    {:ok, _} = Snoozes.put("card", request.id, until, now: now)
+    path = Path.join(System.tmp_dir!(), "snooze-token-#{Ecto.UUID.generate()}")
+    File.write!(path, "test-only-token-long")
+    old = Application.get_env(:foreman, :token_file)
+    Application.put_env(:foreman, :token_file, path)
+
+    on_exit(fn ->
+      File.rm!(path)
+
+      if old,
+        do: Application.put_env(:foreman, :token_file, old),
+        else: Application.delete_env(:foreman, :token_file)
+    end)
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      {200, body} = Foreman.AgentCommands.execute(%{"action" => "wait", "id" => request.id})
+      Req.Test.json(conn, body)
+    end)
+
+    wait = fn ->
+      ExUnit.CaptureIO.capture_io(fn ->
+        assert Foreman.CLI.run(["wait", request.id, "--timeout", "0"],
+                 req_options: [plug: {Req.Test, __MODULE__}]
+               ) == 0
+      end)
+      |> Jason.decode!()
+    end
+
+    assert wait.()["state"] == "pending"
+    {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Yes"})
+    assert %{"state" => "answered", "outcome" => %{"answer" => "Yes"}} = wait.()
+  end
+
   test "Wake returns a card to attention and records its reason", %{
     request: request,
     now: now,

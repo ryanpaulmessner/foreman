@@ -385,6 +385,15 @@ defmodule ForemanWeb.NeedsYouLive do
 
   def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, poll(socket)}
 
+  def handle_info({:line_expired, id, generation}, socket) do
+    socket =
+      if socket.assigns.list.lines[id] == generation,
+        do: change(socket, &CardList.line_expired(&1, id)),
+        else: socket
+
+    {:noreply, socket}
+  end
+
   def handle_info({:line_expired, id}, socket),
     do: {:noreply, change(socket, &CardList.line_expired(&1, id))}
 
@@ -507,6 +516,10 @@ defmodule ForemanWeb.NeedsYouLive do
       {:ok, pending, versions} ->
         ids = Enum.map(pending, & &1.id)
         footers = socket.assigns.card_footers
+        open_id = socket.assigns.list.open
+
+        external_snooze =
+          if open_id && open_id not in ids, do: Foreman.Snoozes.open("card", open_id)
 
         closed = fn id ->
           CardLines.closed_info(id, Requests.get(id), CardFooter.get(footers, id).text)
@@ -527,6 +540,16 @@ defmodule ForemanWeb.NeedsYouLive do
             opts[:resolved] ->
               {id, line} = opts[:resolved]
               change(socket, &CardList.resolved(&1, id, ids, line))
+
+            external_snooze ->
+              line = %{
+                id: open_id,
+                snooze: external_snooze.id,
+                until: external_snooze.until,
+                at: DateTime.utc_now()
+              }
+
+              change(socket, &CardList.snoozed(&1, open_id, ids, line))
 
             true ->
               change(socket, &CardList.loaded(&1, ids, want: opts[:want], closed: closed))
@@ -593,7 +616,14 @@ defmodule ForemanWeb.NeedsYouLive do
 
       {:expire, id}, socket ->
         timer = Application.get_env(:foreman, :card_line_timer, &Process.send_after/3)
-        timer.(self(), {:line_expired, id}, @line_ms)
+
+        message =
+          case list.lines[id] do
+            {:result, %{snooze: _}} = generation -> {:line_expired, id, generation}
+            _ -> {:line_expired, id}
+          end
+
+        timer.(self(), message, @line_ms)
         socket
     end)
     |> sync()

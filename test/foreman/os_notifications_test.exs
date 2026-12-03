@@ -74,6 +74,17 @@ defmodule Foreman.OsNotificationsTest do
     refute_receive {:ran, _, _}, 50
   end
 
+  test "closing a snoozed card never posts a wake notification" do
+    request = ask("Close without waking?")
+    pid = start()
+    now = DateTime.utc_now()
+    {:ok, _} = Foreman.Snoozes.put("card", request.id, DateTime.add(now, 3600), now: now)
+    {:ok, _} = Requests.resolve(request.id, :answer, %{"answer" => "Yes"})
+    Foreman.Snoozes.reconcile(now: DateTime.add(now, 3600))
+    changed(pid, request.id)
+    refute_receive {:ran, _, _}, 50
+  end
+
   test "each wake posts once, including after notifier restart" do
     request = ask("Back now?")
     pid = start()
