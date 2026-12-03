@@ -2,7 +2,7 @@
 id: fm-w7e.2
 title: "The monitor uses the status decision for Claude sessions"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: ["fm-w7e.1"]

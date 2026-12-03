@@ -1,0 +1,57 @@
+{
+  "intro": "Ended sessions now say why they ended, rather than guessing from their saved output. These preview rows show Stop, Park, an agent exit, and a closed pane. Older rows keep their previous wording, and an unanswered question stays visible alongside the end reason.",
+  "seed": [
+    "source /private/tmp/end-reason/preview-env; export FOREMAN_SESSION=try-it-fm-eww.1; mix run /Users/ryanmessner/dev/foreman/builds/fm-eww.1/evidence/try-it-seed.exs"
+  ],
+  "steps": [
+    {
+      "say": "Show ended sessions",
+      "changed": "The ended session pages now explain why the sessions ended.",
+      "do": ["goto /sessions", "wait #show-ended", "click #__walkthrough_panel #side", "click #show-ended", "wait a[href='/sessions/6d86310f-9ce7-4ebd-b2a7-6bcdb90142af']", "click #__walkthrough_panel #side"],
+      "see": "Show ended is checked, and preview-stopped appears in the session list.",
+      "check": "#show-ended:checked"
+    },
+    {
+      "say": "Read why Stop ended a session",
+      "changed": "The header uses the stored Stop reason.",
+      "do": ["goto /sessions/6d86310f-9ce7-4ebd-b2a7-6bcdb90142af", "wait #session-next-step h2:has-text('You pressed Stop.')"],
+      "see": "The header says Ended, shows a human-readable time, and says You pressed Stop.",
+      "check": "#session-next-step h2:has-text('Ended'):has-text('You pressed Stop.'):has(time[title])"
+    },
+    {
+      "say": "Read a parked session",
+      "changed": "Park keeps its existing wording.",
+      "do": ["goto /sessions/c95c1b13-d22e-4b9f-aefe-5a2404848660", "wait #session-next-step h2:has-text('Parked')"],
+      "see": "The header says Parked, with Its builds keep running beneath it.",
+      "check": "#session-next-step:has(h2:has-text('Parked')):has(p:has-text('Its builds keep running.'))"
+    },
+    {
+      "say": "Read an agent exit",
+      "changed": "An observed agent exit has its own reason.",
+      "do": ["goto /sessions/23b1ae16-55d1-4086-99bd-9e403eb760cf", "wait #session-next-step h2:has-text('The agent exited.')"],
+      "see": "The header says Ended and The agent exited.",
+      "check": "#session-next-step h2:has-text('Ended'):has-text('The agent exited.')"
+    },
+    {
+      "say": "Read a closed pane",
+      "changed": "A missing pane is recorded separately from Stop or an agent exit.",
+      "do": ["goto /sessions/27b47375-525d-44fb-97aa-fedacf79c9b7", "wait #session-next-step h2:has-text('The pane closed.')"],
+      "see": "The header says Ended and The pane closed.",
+      "check": "#session-next-step h2:has-text('Ended'):has-text('The pane closed.')"
+    },
+    {
+      "say": "Check an older row",
+      "changed": "Rows without a stored reason keep the previous saved-output fallback.",
+      "do": ["goto /sessions/c9540ef4-4f06-4a45-87f1-eb270c156ca0", "wait #session-next-step p:has-text('You pressed Stop.')"],
+      "see": "The header says Ended. You pressed Stop remains on a separate line, as before.",
+      "check": "#session-next-step:has(h2:has-text('Ended'):not(:has-text('You pressed Stop.'))):has(p:has-text('You pressed Stop.'))"
+    },
+    {
+      "say": "Keep an unanswered question visible",
+      "changed": "The question still takes priority, but the panel also shows why the session ended.",
+      "do": ["goto /sessions/a023ff88-7d07-406c-b5c5-1d0c7be55e70", "wait #session-ended-reason:has-text('You pressed Stop.')"],
+      "see": "Its question is still open appears above Ended and You pressed Stop. The question and Answer on the card control remain available.",
+      "check": "#session-next-step:has(h2:has-text('Its question is still open.')):has(#session-ended-reason:has-text('You pressed Stop.'))"
+    }
+  ]
+}
