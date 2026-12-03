@@ -60,14 +60,28 @@ defmodule Foreman.OsNotifications do
   defp schedule(%{interval: ms}), do: Process.send_after(self(), :tick, ms)
 
   defp scan(%{platform: {:unix, :darwin}} = state) do
-    pending = Requests.pending()
+    pending = Requests.pending_visible()
 
     enabled =
       if is_nil(state.enabled), do: enabled?(Foreman.RuntimeState.config()), else: state.enabled
 
+    wakes = Foreman.Snoozes.latest_wakes(Enum.map(pending, & &1.id))
+
+    Enum.each(pending, fn request ->
+      if wake = wakes[request.id] do
+        notification_state = if wake.os_notified_at, do: :notified, else: :unseen
+
+        {_, effects} =
+          OsNotification.step(notification_state, :pending, %{enabled: enabled, after_boot: true})
+
+        if Foreman.Snoozes.claim_os_notification(wake.id) and {:post, :notification} in effects,
+          do: post(state.runner, {Foreman.Snoozes.wake_title(request), ""})
+      end
+    end)
+
     seen =
       Enum.reduce(pending, state.seen, fn request, seen ->
-        if MapSet.member?(seen, request.id) do
+        if MapSet.member?(seen, request.id) or Map.has_key?(wakes, request.id) do
           seen
         else
           context = %{

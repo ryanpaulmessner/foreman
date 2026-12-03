@@ -69,6 +69,46 @@ When HTTP or authentication is unavailable, writes go directly to Postgres. `BOA
 
 Replay takes committed pending rows in ID order under a database advisory lock. An applied or rejected row remains as a receipt. A missing project/entity or transient failure leaves the oldest row pending for a later boot/tick. A permanently unresolved row holds later rows pending; inspect `spooled_events.result`, `request`, and `state` rather than deleting authoritative records blindly.
 
+## Agent status reports
+
+```sh
+foreman session report --state working --seq 41
+foreman session report --state waiting --kind permission --seq 42
+foreman session report --state idle --seq 43
+```
+
+`--state` accepts `working`, `idle`, or `waiting`. Waiting requires `--kind question|permission|usage_limit`.
+Other states reject `--kind`. `--seq` is required and accepts integers from 0 through 9223372036854775807.
+`FOREMAN_SESSION` supplies the registered name. `--session` overrides it. The board never resolves this command by window name or caller pane.
+Unknown or ended names are refused. Only registered Claude and Pi sessions can report.
+
+For an agent that resets its counter on restart, every report includes
+`--started-at <UTC-ISO8601>`, such as `--started-at 2026-12-03T12:00:00.000000Z`.
+The agent chooses this timestamp once at process start, then keeps it unchanged for that run.
+A later start time permits the counter to restart at zero. An older start time is ignored, regardless of its counter.
+Within one start time, lower and equal counters are ignored. Future timestamps are refused.
+Without this flag, the counter must keep increasing for the session row's lifetime.
+After a timestamped report, reports without a start time are ignored. The extension must therefore retain the flag on every subsequent report.
+
+The API action is `session_report`, with `session`, `state`, `kind`, `seq`, and optional `started_at` fields.
+Success returns the session `id` and stored lifecycle `state`. Ignored reports also return `ignored: true`.
+Refusals use HTTP 422. The CLI uses the named results: `saved` on success, `refused` on refusal,
+and `unavailable` when the board gives no answer. Failure output includes `kind`, `message`, and `hint` with `--json`.
+As a group C command, it keeps exit 0 for handled failures and never writes to the spool.
+
+The board stores `report_state`, `report_seq`, its receipt time in `report_at`, and the optional agent start time in `report_started_at`.
+Waiting states are stored as `waiting.question`, `waiting.permission`, or `waiting.usage_limit`.
+A report sets `status_signal` to `report` and clears `status_rule`.
+Idle applies immediately. The report yields after two conflicting reads following a screen or activity change.
+A new report wins again, including after a counter reset with a later start time.
+
+A waiting report reuses the session's pending session-waiting card for that reason, or opens one on its ticket.
+Question maps to the existing `input` reason. A later working or idle report closes session-waiting cards, not unrelated approval cards.
+A session without a project and ticket still changes status but cannot open a card.
+Report-owned cards do not close on a screen digest change. They close when the report yields to a non-waiting observation or the session ends.
+External card actions target the registered pane, even when another pane in its window is active.
+Continue retains the process and screen checks. If the board could not capture the pane when the report arrived, Continue is refused.
+
 ## Decision requests (bb-zgd.1)
 
 ```sh
@@ -133,14 +173,35 @@ when the outage lasted at least 10 seconds.
 
 `wait --any <uuid> <uuid> ...` polls each distinct ID once per round using the same API.
 It prints the first resolved request in argument order, unchanged: read `.id` and `.state`
-as with a single wait. An unknown ID takes precedence over a resolved request and returns
-`error: not_found`, `id` and all watched `ids`; it is never silently skipped.
+as with a single wait. A final state takes precedence over a missing ID.
+If no request is final, missing IDs follow the same grace period as a single wait.
 At timeout, the single-wait result carries an additional `ids` array naming every watched
 request. Its `id` and `state`, when present, describe one request, not the whole set.
 Zero performs one round. HTTP calls retain their bounded transport timeouts, so a deadline
 can overrun by one round (one call for plain wait).
 
-Ask and wait always exit 0, including refusals and malformed input. Wait never spools.
+Card commands (except `ask session_waiting`), epic events and `wait` use these exit codes:
+
+| Code | Result |
+| --- | --- |
+| 0 | saved or queued; for wait, any final state, including declined |
+| 2 | usage |
+| 3 | out_of_order |
+| 4 | refused; for wait, still not found after 60 seconds |
+| 5 | unknown |
+| 6 | not_saved |
+| 7 | token_missing or token_rejected |
+| 8 | too_large |
+| 9 | wait timeout with an unresolved request |
+| 10 | unavailable; for wait, no poll got an answer before timeout |
+
+Wait never spools. A missing ID prints `not_found_yet` and keeps polling for the first
+60 seconds of the call. A shorter timeout returns 9 with `not_found_yet`; keep the ID
+and wait again. After `queued` or `unknown`, wait on the returned ID, never ask again.
+Plain ask results retain their ID even with a nonzero exit code. In scripts using
+`set -e`, capture the code in an `if` statement so the output is still read. Exit 0
+from wait means a final state, not permission: inspect `state` and `outcome`.
+Ticket stage events, session commands and reads other than wait keep their previous codes.
 
 The authenticated `/api/commands` envelope adds:
 
@@ -151,8 +212,8 @@ The authenticated `/api/commands` envelope adds:
   the CLI owns polling. It does not resolve ticket prefixes or force a beads read.
 
 The ask's envelope UUID is also its durable request ID. An offline spool warning's
-`request_id` can therefore be passed to `wait` after replay. Before replay it returns
-`not_found`; a warning is not a successful ask. Replaying the same envelope creates
+`request_id` can therefore be passed to `wait` before or after replay. Before replay it
+polls with `not_found_yet` during the grace period; a warning is not a successful ask. Replaying the same envelope creates
 one request. Answers and declines are browser actions, not agent command verbs.
 Withdrawal uses `action: "withdraw"`, `id: <request-uuid>`, `reason`, `actor`, and `session`,
 plus a fresh envelope `request_id` for idempotent delivery.
@@ -386,3 +447,720 @@ A separate SQL check after the gates confirmed `current_database() = beads_board
 The browser workflow and stopped-app/offline replay runners passed again using `beads_board_acceptance_bb-cli`. That server is stopped. No runtime writer was enabled in the unit-test application.
 
 Follow-up review ran sequentially: Standards retains the SQL sandbox and supervised test-process ownership; Spec covers checkout defaults, suffixes, README, and three fresh/repeated gates; Risk checks committed cleanup and separation from acceptance data. No open Critical or Important finding remains for this correction. The earlier intermittent LiveView token failure did not recur in these runs; its underlying cause is still unproven.
+
+<!-- BEGIN GENERATED CLI HELP -->
+## Command reference
+
+Generated by `MIX_ENV=test mix foreman.cli.docs`. Do not edit this section.
+`foreman help --check <file>...` checks inline code and fenced or indented code examples. Shell comments and prose are not invocations. The suite checks a named list of current CLI references, not specs, design packs, notes, tickets or builds. The command checks any files the caller supplies.
+Shared parser flags are accepted even where they have no effect. Ticket and board flag sets are selected by routing, not combined; use `--overlay` for board reads.
+
+### help
+
+Print usage or check Markdown examples.
+
+```text
+foreman help [<command>] | --check <file>...
+```
+
+Flag sets: help. Also accepts `--help`.
+
+### ask
+
+Create a card; kinds: decision, chore, batch, review_ui, push, open_pr, merge, session_waiting.
+
+```text
+foreman ask <kind> <ticket-id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask decision
+
+Ask for a decision.
+
+```text
+foreman ask decision <ticket-id> --question <text> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask chore
+
+Ask for a human action.
+
+```text
+foreman ask chore <ticket-id> --question <text> --step <text> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask batch
+
+Ask one question about several items.
+
+```text
+foreman ask batch <ticket-id> --question <text> --item <id=label> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask review_ui
+
+Ask for a screenshot or try-it review.
+
+```text
+foreman ask review_ui <ticket-id> --question <text> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask push
+
+Request approval to push a commit.
+
+```text
+foreman ask push <ticket-id> --worktree <path> --branch <branch> --sha <sha> --remote-branch <branch> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask open_pr
+
+Request approval to open a pull request.
+
+```text
+foreman ask open_pr <ticket-id> --head <branch> --sha <sha> --base <branch> --title <title> --body-file <file> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask merge
+
+Request approval to merge a pull request.
+
+```text
+foreman ask merge <ticket-id> --pr <number> --sha <sha> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask session_waiting
+
+Record a transient session-waiting card; does not spool.
+
+```text
+foreman ask session_waiting <ticket-id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### ask update
+
+Update your pending card.
+
+```text
+foreman ask update <request-id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### wait
+
+Wait for a final card state; inspect the returned state and outcome.
+
+```text
+foreman wait <request-id> [--timeout <seconds>] | --any <id>...
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### withdraw
+
+Withdraw your pending card.
+
+```text
+foreman withdraw <request-id> --reason <text>
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### card-reply
+
+Reply to a question on a card.
+
+```text
+foreman card-reply <request-id> (--text <text> | --body-file <file>)
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### answer
+
+Save a reference answer or add a version.
+
+```text
+foreman answer --body-file <file> (--question <text> | --update <uuid>) [options]
+```
+
+Flag sets: answer. Also accepts `--help`.
+
+### dispatch
+
+Record a build dispatch.
+
+```text
+foreman dispatch <id> --name <build> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### progress
+
+Record a build milestone.
+
+```text
+foreman progress <id> <text> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### report
+
+Record a build report.
+
+```text
+foreman report <id> --path <file> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### review
+
+Begin ticket review.
+
+```text
+foreman review <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### changes
+
+Request build changes.
+
+```text
+foreman changes <id> <text> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### commit
+
+Record an existing commit.
+
+```text
+foreman commit <id> --sha <sha> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### abandon
+
+Stop a ticket build.
+
+```text
+foreman abandon <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### revive
+
+Resume an abandoned build.
+
+```text
+foreman revive <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic
+
+Record a draft epic event.
+
+```text
+foreman epic <event> <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic create
+
+Create a draft epic.
+
+```text
+foreman epic create <slug> --title <title> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic spec
+
+Begin epic specification.
+
+```text
+foreman epic spec <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic approve
+
+Record spec approval.
+
+```text
+foreman epic approve <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic ticket
+
+Link the published tracker epic.
+
+```text
+foreman epic ticket <id> --beads-epic-id <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic abandon
+
+Abandon a draft epic.
+
+```text
+foreman epic abandon <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### epic revive
+
+Revive a draft epic.
+
+```text
+foreman epic revive <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### attach
+
+Attach a ticket to a board epic.
+
+```text
+foreman attach <id> --epic <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### detach
+
+Detach a ticket from a board epic.
+
+```text
+foreman detach <id> --epic <id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session
+
+Register, report, capture or explain a session.
+
+```text
+foreman session <register|report|capture|explain> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session register
+
+Register the current agent session.
+
+```text
+foreman session register --name <name> --workdir <path> --harness <claude|pi> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session report
+
+Report agent state; waiting requires --kind. Does not spool; keeps best-effort exit codes.
+
+```text
+foreman session report --state <working|idle|waiting> --seq <counter> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session capture
+
+Save the session pane output.
+
+```text
+foreman session capture [--pane <%id>] [--name <name>]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session explain
+
+Explain the status of a saved screen offline; live-session names are not supported.
+
+```text
+foreman session explain --file <screen.txt> --title <title> --harness <claude|pi> [--command <command>] [--json]
+```
+
+Flag sets: session_explain. Also accepts `--help`.
+
+### session-hook
+
+Read hook JSON on stdin and record session activity.
+
+```text
+foreman session-hook <event> <ticket-id> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### coordinator
+
+Resume, replace or adopt a coordinator conversation.
+
+```text
+foreman coordinator [--fresh | --adopt <uuid>]
+```
+
+Flag sets: coordinator. Also accepts `--help`.
+
+### adopt
+
+Register a repo and create or migrate ticket files; does not commit.
+
+```text
+foreman adopt [<path>] [--json]
+```
+
+Flag sets: adopt. Also accepts `--help`.
+
+### doc
+
+Print a document path without creating it.
+
+```text
+foreman doc path <kind> <ticket-id> [--next] | path note <kind> <slug>
+```
+
+Flag sets: doc. Also accepts `--help`.
+
+### doc path
+
+Resolve a document path in its repo's main checkout.
+
+```text
+foreman doc path <kind> <ticket-id> [--next] | note <kind> <slug>
+```
+
+Flag sets: doc. Also accepts `--help`.
+
+### doc path note
+
+Resolve a dated note path.
+
+```text
+foreman doc path note <kind> <slug> [--json]
+```
+
+Flag sets: doc. Also accepts `--help`.
+
+### new
+
+Create a ticket file.
+
+```text
+foreman new <title> [options]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### show
+
+Read a ticket file or its board overlay.
+
+```text
+foreman show <id> [--overlay] [options]
+```
+
+Flag sets: tickets, board. Also accepts `--help`. `--overlay` selects board state.
+
+### ls
+
+List ticket files or board tickets.
+
+```text
+foreman ls [--overlay] [options]
+```
+
+Flag sets: tickets, board. Also accepts `--help`. `--overlay` selects board state.
+
+### ready
+
+List open non-epic tickets whose blockers are closed.
+
+```text
+foreman ready [options]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### update
+
+Update ticket fields or body.
+
+```text
+foreman update <id> [options]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### close
+
+Close a ticket file.
+
+```text
+foreman close <id> --reason <text>
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### reopen
+
+Reopen a ticket file.
+
+```text
+foreman reopen <id> [options]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### dep
+
+Change a ticket dependency.
+
+```text
+foreman dep <add|rm> <blocked-id> <blocker-id>
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### dep add
+
+Add a ticket dependency.
+
+```text
+foreman dep add <blocked-id> <blocker-id>
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### dep rm
+
+Remove a ticket dependency.
+
+```text
+foreman dep rm <blocked-id> <blocker-id>
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### note
+
+Append a ticket note or notify coordinators.
+
+```text
+foreman note <id> <text> | --all-coordinators <text> [options]
+```
+
+Flag sets: tickets, board. Also accepts `--help`.
+
+### tree
+
+Print a ticket hierarchy.
+
+```text
+foreman tree [<id>] [options]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### renumber
+
+Rename a ticket and update local references.
+
+```text
+foreman renumber <old-id> <new-id>
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+### check
+
+Validate ticket files and document paths.
+
+```text
+foreman check [--json]
+```
+
+Flag sets: tickets. Also accepts `--help`.
+
+## Flag sets
+
+Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling shown.
+
+### adopt flags
+
+- `--json` (boolean): Print JSON.
+
+### answer flags
+
+- `--question` (string): Question being answered.
+- `--body-file` (string): Nonempty UTF-8 Markdown file, at most 1 MiB.
+- `--update` (string): Answer UUID to version.
+- `--repo` (string): Repo key.
+- `--ticket` (string): Ticket ID.
+- `--link` (keep): Reference path or URL; repeatable.
+- `--actor` (string): Author identity.
+- `--session` (string): Author session.
+- `--json` (boolean): Print JSON.
+
+### board flags
+
+- `--name` (string): Build or session name.
+- `--parent` (string): Parent session name.
+- `--pi-session` (string): Pi conversation UUID.
+- `--all-coordinators` (boolean): Send a note to all coordinators.
+- `--pane` (string): Tmux pane ID.
+- `--reason` (string): Withdrawal or session-wait reason.
+- `--state` (string): Reported session state: working, idle or waiting.
+- `--kind` (string): Waiting kind: question, permission or usage_limit.
+- `--seq` (integer): Non-negative session report counter; must increase within an agent run.
+- `--started-at` (string): Stable UTC ISO8601 agent start time; permits counter resets on restart.
+- `--provider` (string): Session provider.
+- `--reset-at` (string): Provider reset time.
+- `--head` (string): Pull request head branch.
+- `--body-file` (string): Read Markdown body from this file.
+- `--pr` (integer): Pull request number.
+- `--worktree` (string): Absolute worktree path.
+- `--remote-branch` (string): Push destination branch.
+- `--question` (string): Card question.
+- `--step` (keep): Chore step; repeat for more steps.
+- `--item` (keep): Batch item as id=label; repeatable.
+- `--item-detail` (keep): Batch detail as id=text; repeatable.
+- `--key` (string): Chore deduplication key.
+- `--option` (keep): Decision option; repeatable.
+- `--option-detail` (keep): Option detail as option=text; repeatable.
+- `--recommendation` (string): Recommended option.
+- `--text` (string): Card context or reply text.
+- `--doc` (keep): Linked Markdown document; repeatable.
+- `--image` (keep): Screenshot file or folder; repeatable.
+- `--artifact` (string): Screenshot artifact URL.
+- `--url` (string): Preview URL.
+- `--walkthrough` (string): Walkthrough JSON file.
+- `--video` (string): Walkthrough video file.
+- `--look-at` (string): What to check in the screenshots.
+- `--scratchpad` (string): Additional permitted image directory.
+- `--timeout` (integer): Wait timeout in seconds (default 300).
+- `--any` (boolean): Wait until any supplied request is final.
+- `--json` (boolean): Print JSON.
+- `--actor` (string): Actor (defaults to FOREMAN_ACTOR, then user).
+- `--session` (string): Session name (defaults to FOREMAN_SESSION).
+- `--project` (string): Configured project key.
+- `--repo` (string): Alias for project.
+- `--window` (string): Build window name or pane ID.
+- `--coordinator` (string): Dispatching coordinator name.
+- `--harness` (string): Agent harness: claude or pi.
+- `--model` (string): Agent model.
+- `--workdir` (string): Absolute working directory.
+- `--branch` (string): Local branch.
+- `--base` (string): Base commit or pull request base branch.
+- `--base-ok` (boolean): Allow an explained pull request base exception.
+- `--expected-old-head` (string): Expected remote head for a push update.
+- `--force-with-lease` (boolean): Request a guarded history replacement.
+- `--no-try-it` (string): Reason for a try-it exception.
+- `--brief` (string): Build brief path.
+- `--report` (string): Build report path.
+- `--path` (string): Report artifact path.
+- `--sha` (string): Commit SHA.
+- `--title` (string): Epic or pull request title.
+- `--spec` (string): Spec document path.
+- `--design` (string): Design document path.
+- `--beads-epic-id` (string): Published tracker epic ID.
+- `--epic` (string): Linked epic ID.
+- `--epic-project` (string): Linked epic project key.
+- `--stage` (string): Filter board stage.
+
+### coordinator flags
+
+- `--fresh` (switch): Start a new conversation.
+- `--adopt` (string): Adopt a conversation UUID.
+
+### doc flags
+
+- `--next` (boolean): Select the next free document round.
+- `--json` (boolean): Print JSON.
+
+### help flags
+
+- `--check` (switch): Check Markdown examples in the supplied files.
+
+### session_explain flags
+
+- `--file` (string): Read a saved UTF-8 screen from this file (required).
+- `--title` (string): Terminal title for the observation (required).
+- `--harness` (string): Agent harness: claude or pi (required).
+- `--command` (string): Foreground command; defaults to the harness name.
+- `--json` (boolean): Print the decision as JSON.
+
+### tickets flags
+
+- `--json` (boolean): Print JSON.
+- `--title` (string): Ticket title.
+- `--type` (string): Ticket type.
+- `--kind` (string): Alias for ticket type.
+- `--status` (string): Ticket status.
+- `--priority` (integer): Ticket priority.
+- `--parent` (string): Parent ticket ID.
+- `--blocked-by` (string): Comma-separated blocker IDs.
+- `--related` (string): Comma-separated related IDs.
+- `--supersedes` (string): Comma-separated superseded IDs.
+- `--discovered-from` (string): Source ticket ID.
+- `--labels` (string): Comma-separated labels.
+- `--body` (string): Full ticket body.
+- `--reason` (string): Close reason.
+- `--actor` (string): Note author.
+
+Exit codes:
+  0 saved or queued; wait: any final state
+  2 usage
+  3 out_of_order
+  4 refused; wait: not found after 60 seconds
+  5 unknown
+  6 not_saved
+  7 token_missing or token_rejected
+  8 too_large
+  9 wait: unresolved at timeout
+  10 unavailable
+Except ask session_waiting, which keeps its existing best-effort exit code.
+<!-- END GENERATED CLI HELP -->

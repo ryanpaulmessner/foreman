@@ -25,6 +25,45 @@ defmodule Foreman.AgentSessions do
 
   def get(_), do: nil
 
+  @doc "Pin a session on the board; repeating Pin keeps its original place."
+  def pin(id, opts \\ []), do: change_pin(id, :pin, Keyword.get(opts, :now) || now())
+
+  @doc "Prune expired pins, then return pins in pin order, independent of the Show ended filter."
+  def pinned(opts \\ []) do
+    at = Keyword.get(opts, :now) || now()
+    cutoff = DateTime.add(at, -7 * 86400)
+
+    Repo.all(from s in AgentSession, where: not is_nil(s.pinned_at) and s.ended_at <= ^cutoff)
+    |> Enum.each(&change_pin(&1.id, :expire, at))
+
+    Repo.all(
+      from s in AgentSession,
+        where: not is_nil(s.pinned_at),
+        order_by: [asc: s.pinned_at, asc: s.id]
+    )
+  end
+
+  @doc "Remove a session's pin."
+  def unpin(id), do: change_pin(id, :unpin, now())
+
+  defp change_pin(id, event, at) do
+    transaction(fn ->
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        row ->
+          state = if row.pinned_at, do: :pinned, else: :unpinned
+          {next, []} = Foreman.SessionPin.step(state, event, %{expired: pin_expired?(row, at)})
+
+          pinned_at = if next == :pinned, do: row.pinned_at || at
+          row = row |> Ecto.Changeset.change(pinned_at: pinned_at) |> Repo.update!()
+          changed(row)
+          {:ok, row}
+      end
+    end)
+  end
+
   @doc "All identities for a ticket, newest first, including ended sessions."
   def for_ticket({project, ticket}) do
     Repo.all(
@@ -124,6 +163,9 @@ defmodule Foreman.AgentSessions do
     end)
   end
 
+  defp pin_expired?(row, at),
+    do: row.ended_at != nil and DateTime.compare(at, DateTime.add(row.ended_at, 7 * 86400)) != :lt
+
   defp run_effects(nil, row, effects), do: {:ok, row, effects}
 
   defp run_effects(run, row, effects) do
@@ -172,12 +214,23 @@ defmodule Foreman.AgentSessions do
           # A dead session that lives again (Resume): its old save describes the last run.
           if live? and not is_nil(row.ended_at), do: Foreman.SessionCaptures.clear(row.id)
 
+          pinned_at =
+            if row.pinned_at && pin_expired?(row, at) do
+              {:unpinned, []} = Foreman.SessionPin.step(:pinned, :expire, %{expired: true})
+              nil
+            else
+              row.pinned_at
+            end
+
           row =
             row
             |> Ecto.Changeset.change(
+              pinned_at: pinned_at,
               state: SessionLifecycle.dump(to),
               state_at: at,
-              ended_at: ended_at
+              ended_at: ended_at,
+              end_reason: if(live?, do: nil, else: SessionLifecycle.end_reason(event)),
+              ended_from: if(live?, do: nil, else: row.state)
             )
             |> Repo.update!()
 
@@ -412,6 +465,8 @@ defmodule Foreman.AgentSessions do
       status_signal: row.status_signal,
       kind: row.kind,
       open_cards: length(cards),
+      snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
+      timezone: Foreman.Snoozes.timezone(),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
       stage: if(row.project && row.ticket, do: stage(row.project, row.ticket)),
       state_at: row.state_at,
@@ -468,6 +523,8 @@ defmodule Foreman.AgentSessions do
   @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
   def observe_status(observed, decision, events, activity, at) do
     transaction(fn ->
+      if observed.project, do: Foreman.SessionWaiting.lock(observed.project)
+
       case locked(observed.id) do
         %AgentSession{ended_at: nil} = row
         when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
@@ -479,6 +536,10 @@ defmodule Foreman.AgentSessions do
             end)
 
           stored = SessionLifecycle.dump(state)
+
+          if decision.signal != :report and decision.status != :waiting do
+            Foreman.SessionWaiting.clear_report(row)
+          end
 
           attrs = %{
             state: stored,

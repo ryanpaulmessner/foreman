@@ -1,15 +1,17 @@
 // Requires isolated tools/openpr-acceptance.exs; no direct GitHub writes.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
+const {execFileSync, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const out = 'docs/acceptance/fm-openpr';
 const env = {...process.env, FOREMAN_URL: 'http://127.0.0.1:4774', FOREMAN_ACTOR: 'pi', FOREMAN_SESSION: 'fm-openpr'};
 const transcript = [];
 const ticket = process.env.FM_OPENPR_TICKET || 'openpr-1';
-function cli(args) {
-  const output = execFileSync('./foreman', args, {env, encoding: 'utf8'}).trim();
-  transcript.push({args, output, exit: 0});
+function cli(args, expected = [0]) {
+  const result = spawnSync('./foreman', args, {env, encoding: 'utf8'});
+  assert.ok(expected.includes(result.status), result.stderr);
+  const output = result.stdout.trim();
+  transcript.push({args, output, exit: result.status});
   fs.writeFileSync(`${out}/transcript.json`, JSON.stringify(transcript, null, 2) + '\n');
   return output;
 }
@@ -36,7 +38,7 @@ function cli(args) {
     // Snapshot publication follows the push job asynchronously.
     let id;
     for (let i = 0; i < 30; i++) {
-      id = cli(['ask', 'open_pr', ticket, '--project', 'scratch', '--head', branch, '--sha', sha, '--base', 'main', '--title', title, '--body-file', bodyPath]);
+      id = cli(['ask', 'open_pr', ticket, '--project', 'scratch', '--head', branch, '--sha', sha, '--base', 'main', '--title', title, '--body-file', bodyPath], [0, 4]);
       if (/^[a-f0-9-]{36}$/.test(id)) break;
       assert.match(id, /head_missing/);
       await page.waitForTimeout(500);

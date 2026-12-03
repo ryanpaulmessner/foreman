@@ -9,6 +9,8 @@ defmodule ForemanWeb.SessionTree do
     waiting =
       entries
       |> Enum.filter(&(&1.view.label == "Waiting on you"))
+      |> Enum.map(&visible_cards(&1, opts[:visible_card_ids]))
+      |> Enum.reject(&is_nil/1)
       |> Enum.sort_by(& &1.row.name)
       |> Enum.map(&waiting/1)
 
@@ -42,6 +44,16 @@ defmodule ForemanWeb.SessionTree do
           rows ++ [%{id: "unassigned", depth: 0, group: true}] ++ outline(orphans, entries, 1, [])
 
     %{rows: rows, waiting: waiting, ended_count: ended_count}
+  end
+
+  defp visible_cards(entry, nil), do: entry
+  defp visible_cards(%{cards: []} = entry, _), do: entry
+
+  defp visible_cards(entry, ids) do
+    case Enum.filter(entry.cards, &MapSet.member?(ids, &1.id)) do
+      [] -> nil
+      cards -> %{entry | cards: cards, facts: %{entry.facts | open_cards: length(cards)}}
+    end
   end
 
   defp retain_parents(ids, entries) do

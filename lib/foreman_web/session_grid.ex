@@ -4,6 +4,8 @@ defmodule ForemanWeb.SessionGrid do
 
   attr :item, :map, required: true
   attr :connection, :atom, required: true
+  attr :prefix, :string, default: ""
+  attr :preview, :boolean, default: true
 
   def card(assigns) do
     assigns =
@@ -15,13 +17,13 @@ defmodule ForemanWeb.SessionGrid do
 
     ~H"""
     <article
-      id={"grid-card-#{@item.id}"}
-      data-grid-live={if !@dead, do: @item.id}
+      id={"#{@prefix}grid-card-#{@item.id}"}
+      data-grid-live={if !@dead and @preview, do: @item.id}
       data-color={@item.view.color}
       class={["bb-grid-card", @dead && "bb-grid-ended"]}
     >
       <.link
-        id={"grid-link-#{@item.id}"}
+        id={"#{@prefix}grid-link-#{@item.id}"}
         navigate={~p"/sessions/#{@item.id}"}
         class="bb-session-row-link"
         aria-label={"Open #{@item.row.name}"}
@@ -33,20 +35,23 @@ defmodule ForemanWeb.SessionGrid do
         <span :if={@item.row.kind != "build"} class="bb-session-kind">
           {if @item.row.kind == "main_coordinator", do: "main", else: "epic"}
         </span>
-        <button
-          :if={!@dead}
-          id={"grid-focus-#{@item.id}"}
-          class="bb-iconbtn bb-grid-focus"
-          phx-click="focus"
-          phx-value-id={@item.id}
-          disabled={@connection == :tmux_error}
-          title={if @connection == :tmux_error, do: "tmux does not answer", else: "Focus terminal"}
-          aria-label={"Focus #{@item.row.name}"}
-        >
-          <.icon name="hero-command-line" class="size-4" />
-        </button>
+        <div class="bb-session-actions bb-grid-actions">
+          <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
+          <button
+            :if={!@dead}
+            id={"#{@prefix}grid-focus-#{@item.id}"}
+            class="bb-iconbtn bb-grid-focus"
+            phx-click="focus"
+            phx-value-id={@item.id}
+            disabled={@connection == :tmux_error}
+            title={if @connection == :tmux_error, do: "tmux does not answer", else: "Focus terminal"}
+            aria-label={"Focus #{@item.row.name}"}
+          >
+            <.icon name="hero-command-line" class="size-4" />
+          </button>
+        </div>
       </div>
-      <ForemanWeb.SessionState.badge id={"grid-state-#{@item.id}"} view={@item.view} />
+      <ForemanWeb.SessionState.badge id={"#{@prefix}grid-state-#{@item.id}"} view={@item.view} />
       <span :if={@dead} class="text-xs text-foreground-softer">The terminal is closed</span>
       <span :if={@dead and @item.children_live} class="text-xs text-foreground-softer">
         Its builds still run
@@ -56,7 +61,8 @@ defmodule ForemanWeb.SessionGrid do
           <span :if={@item.row.ticket} class="font-mono">{@item.row.ticket}</span> {@item.title}
         </div>
         <div
-          id={"grid-output-#{@item.id}"}
+          :if={@preview}
+          id={"#{@prefix}grid-output-#{@item.id}"}
           phx-update="ignore"
           class="bb-term bb-grid-output"
           data-theme="dark"

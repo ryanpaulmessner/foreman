@@ -35,11 +35,15 @@ defmodule Foreman.AgentSession do
     field :report_state, :string
     field :report_seq, :integer
     field :report_at, :utc_datetime_usec
+    field :report_started_at, :utc_datetime_usec
     field :status_signal, :string
     field :status_rule, :string
     field :started_at, :utc_datetime_usec
     field :last_seen_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec
+    field :pinned_at, :utc_datetime_usec
+    field :end_reason, :string
+    field :ended_from, :string
   end
 
   def kinds, do: @kinds

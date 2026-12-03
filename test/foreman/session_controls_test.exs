@@ -134,7 +134,14 @@ defmodule Foreman.SessionControlsTest do
       panes = listing([{"%4", "epic", "", dir}, {"%5", "epic", "", dir}])
 
       assert SessionControls.run(row, :stop, %{}, runner: runner(panes)) == :ok
-      assert %{state: "ended", ended_at: %DateTime{}} = AgentSessions.get(row.id)
+
+      assert %{
+               state: "ended",
+               ended_at: %DateTime{},
+               end_reason: "stopped",
+               ended_from: "working"
+             } = AgentSessions.get(row.id)
+
       assert %{reason: "stop", output: "last output\n"} = SessionCaptures.get(row.id)
 
       writes = Enum.filter(calls(), &("kill-pane" in &1 or "send-keys" in &1))
@@ -170,7 +177,9 @@ defmodule Foreman.SessionControlsTest do
       assert SessionControls.run(row, :park, %{}, runner: runner(panes, ["kill-pane"])) ==
                {:error, :tmux_unavailable}
 
-      assert %{state: "working", ended_at: nil} = AgentSessions.get(row.id)
+      assert %{state: "working", ended_at: nil, end_reason: nil, ended_from: nil} =
+               AgentSessions.get(row.id)
+
       assert SessionCaptures.get(row.id) == nil
     end
 
@@ -189,7 +198,10 @@ defmodule Foreman.SessionControlsTest do
 
       panes = listing([{"%5", "epic", "", dir}])
       assert SessionControls.run(row, :park, %{}, runner: runner(panes)) == :ok
-      assert %{state: "parked"} = AgentSessions.get(row.id)
+
+      assert %{state: "parked", end_reason: "parked", ended_from: "working"} =
+               AgentSessions.get(row.id)
+
       assert %{reason: "park"} = SessionCaptures.get(row.id)
     end
 

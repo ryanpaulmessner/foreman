@@ -10,7 +10,6 @@ defmodule Foreman.SessionStatusObserver do
     title = Map.get(pane, :title, "")
     command = Map.get(pane, :command, "")
     activity = activity(previous, row, mark, now)
-    title_at = if previous[:title] == title, do: previous.title_at, else: now
 
     input = %{
       harness: row.harness,
@@ -19,7 +18,6 @@ defmodule Foreman.SessionStatusObserver do
       screen: "",
       report: nil,
       activity: %{mark: mark, at: seconds(activity.at)},
-      title_changed_at: seconds(title_at),
       now: seconds(now)
     }
 
@@ -30,13 +28,26 @@ defmodule Foreman.SessionStatusObserver do
       report = report(row)
 
       report =
-        if report && previous[:report_seq] == report.seq &&
+        if report && previous[:report_identity] == {report.seq, report.at} &&
              previous[:report_confirmation] == :confirmed,
            do: nil,
            else: report
 
-      candidate = SessionStatus.decide(%{input | screen: screen, report: report})
-      current = Map.merge(previous, %{title: title, title_at: title_at, activity: activity})
+      screen_at =
+        if previous[:screen] == screen,
+          do: Map.get(previous, :screen_at, activity.at),
+          else: now
+
+      candidate =
+        SessionStatus.decide(
+          Map.merge(input, %{
+            screen: screen,
+            report: report,
+            screen_changed_at: seconds(screen_at)
+          })
+        )
+
+      current = Map.merge(previous, %{activity: activity, screen_at: screen_at})
 
       current = Map.merge(current, %{capture_key: capture_key, screen: screen})
 
@@ -130,7 +141,7 @@ defmodule Foreman.SessionStatusObserver do
   defp confirm_report(candidate, nil, current), do: {candidate, current}
 
   defp confirm_report(candidate, report, current) do
-    conflict = {report.seq, candidate.status, candidate.kind}
+    conflict = {report.seq, report.at, candidate.status, candidate.kind}
 
     prior =
       if current[:conflict] == conflict,
@@ -145,7 +156,7 @@ defmodule Foreman.SessionStatusObserver do
     current =
       Map.merge(current, %{
         conflict: conflict,
-        report_seq: report.seq,
+        report_identity: {report.seq, report.at},
         report_confirmation: confirmation
       })
 

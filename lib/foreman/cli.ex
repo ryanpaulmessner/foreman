@@ -20,6 +20,10 @@ defmodule Foreman.CLI do
   }
   @switches [
     name: :string,
+    state: :string,
+    kind: :string,
+    seq: :integer,
+    started_at: :string,
     parent: :string,
     pi_session: :string,
     all_coordinators: :boolean,
@@ -93,6 +97,12 @@ defmodule Foreman.CLI do
 
   def run(args, opts \\ []) do
     cond do
+      "--help" in Enum.take_while(args, &(&1 != "--")) ->
+        Foreman.CLIHelp.run(help_command(args))
+
+      List.first(args) == "help" ->
+        Foreman.CLIHelp.run(tl(args))
+
       Enum.take(args, 2) == ["session", "explain"] ->
         Foreman.SessionExplainCLI.run(Enum.drop(args, 2))
 
@@ -120,6 +130,15 @@ defmodule Foreman.CLI do
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
   end
 
+  defp help_command(args) do
+    args = List.delete(args, "--help")
+
+    Foreman.CLIHelp.commands()
+    |> Enum.map(fn {name, _, _, _} -> String.split(name) end)
+    |> Enum.filter(&(Enum.take(args, length(&1)) == &1))
+    |> Enum.max_by(&length/1, fn -> Enum.take(args, 1) end)
+  end
+
   defp session_hook([event, id | args], opts) do
     input = Keyword.get_lazy(opts, :hook_input, fn -> IO.read(:stdio, :eof) end)
 
@@ -144,6 +163,13 @@ defmodule Foreman.CLI do
         :ignore ->
           :ok
       end
+      |> case do
+        {_, body} ->
+          if "--json" in args, do: IO.puts(Jason.encode!(body)), else: diagnostics(body)
+
+        :ok ->
+          :ok
+      end
     end
 
     0
@@ -158,13 +184,27 @@ defmodule Foreman.CLI do
 
         {code, body} =
           if request["action"] == "wait" do
-            deadline = wait_now(opts) + request["timeout"] * 1_000
-            wait(request, opts, deadline)
+            started_at = wait_now(opts)
+            deadline = started_at + request["timeout"] * 1_000
+            wait(request, opts, deadline, :waiting, nil, %{started_at: started_at})
           else
             Foreman.CLITransport.deliver(request, opts)
           end
 
+        if "--json" not in args, do: diagnostics(body)
+
         cond do
+          not json? and is_binary(body["request_id"]) and
+              body["kind"] in [
+                "queued",
+                "unknown",
+                "not_saved",
+                "token_missing",
+                "token_rejected",
+                "too_large"
+              ] ->
+            IO.puts(body["request_id"])
+
           request["action"] == "session_capture" and code == 0 and is_nil(body["warning"]) ->
             :ok
 
@@ -175,14 +215,25 @@ defmodule Foreman.CLI do
             IO.puts(body["id"])
 
           true ->
-            IO.puts(format(body))
+            output = format(body)
+
+            if request["action"] in ["ask", "ask_update"] and is_binary(body["request_id"]) and
+                 not String.contains?(output, body["request_id"]),
+               do: IO.puts(body["request_id"])
+
+            IO.puts(output)
         end
 
         # Accepted without a known session (Decision 5): stdout stays the request ID.
         if request["action"] == "ask" and is_binary(body["session_warning"]),
           do: IO.puts(:stderr, body["session_warning"])
 
-        if request["action"] in ["ask", "wait"], do: 0, else: code
+        cond do
+          request["action"] == "wait" -> result_code(body, code)
+          Foreman.CLITransport.confirmed?(request) -> result_code(body, code)
+          request["action"] == "ask" -> 0
+          true -> code
+        end
 
       {:error, message} when is_binary(message) ->
         warn(args, message)
@@ -191,12 +242,13 @@ defmodule Foreman.CLI do
         warn(args, "usage: foreman <verb> <id> [options]; see docs/sessions/bb-cli.md")
     end
   rescue
+    File.Error -> warn(args, "usage: cannot read the input file; check the path")
     _ -> warn(args, "foreman unavailable; agent may continue")
   catch
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
   end
 
-  defp wait(request, opts, deadline, state \\ :waiting, snapshot \\ nil, timing \\ %{}) do
+  defp wait(request, opts, deadline, state, snapshot, timing) do
     body = poll_wait(request, opts)
     timing = Map.put(timing, :now, wait_now(opts))
     {next, effects} = Foreman.RequestWait.step(state, {:response, body}, timing)
@@ -213,31 +265,52 @@ defmodule Foreman.CLI do
 
     if {:recover, :available} in effects, do: IO.puts(:stderr, "wait polling recovered")
 
+    if {:warn, :not_found_yet} in effects,
+      do: IO.puts(:stderr, "not_found_yet: request has not reached the board; polling")
+
     snapshot = if Foreman.RequestWait.snapshot?(nil, body), do: body, else: snapshot
 
     case {next, effects} do
       {:finished, _} ->
         {0, body}
 
-      {state, _} when state in [:waiting, :retrying] ->
+      {state, _} when state in [:waiting, :retrying, :not_found_yet] ->
         remaining = deadline - wait_now(opts)
 
         if remaining <= 0 do
-          {:finished, _} = Foreman.RequestWait.step(state, :timeout, %{})
-          {0, wait_timeout(request, snapshot || body)}
+          finish_wait(request, snapshot || body, state, timing, opts)
         else
           receive do
           after
             min(remaining, Keyword.get(opts, :poll_interval, 500)) ->
               if wait_now(opts) >= deadline do
-                {:finished, _} = Foreman.RequestWait.step(state, :timeout, %{})
-                {0, wait_timeout(request, snapshot || body)}
+                finish_wait(request, snapshot || body, state, timing, opts)
               else
                 wait(request, opts, deadline, state, snapshot, timing)
               end
           end
         end
     end
+  end
+
+  defp result_code(body, fallback) do
+    Map.get(
+      %{
+        "saved" => 0,
+        "queued" => 0,
+        "usage" => 2,
+        "out_of_order" => 3,
+        "refused" => 4,
+        "unknown" => 5,
+        "not_saved" => 6,
+        "token_missing" => 7,
+        "token_rejected" => 7,
+        "too_large" => 8,
+        "unavailable" => 10
+      },
+      body["kind"],
+      fallback
+    )
   end
 
   defp wait_now(opts),
@@ -254,8 +327,7 @@ defmodule Foreman.CLI do
           else: body
       end)
 
-    Enum.find(bodies, &Foreman.RequestWait.missing?(nil, &1)) ||
-      Enum.find(bodies, &Foreman.RequestWait.resolved?(nil, &1)) ||
+    Enum.find(bodies, &Foreman.RequestWait.resolved?(nil, &1)) ||
       Enum.find(bodies, &(not Foreman.RequestWait.snapshot?(nil, &1))) || hd(bodies)
   end
 
@@ -264,15 +336,66 @@ defmodule Foreman.CLI do
     body
   end
 
-  defp wait_timeout(%{"ids" => ids}, body), do: Map.put(body, "ids", ids)
-  defp wait_timeout(_request, body), do: body
+  defp finish_wait(request, body, state, timing, opts) do
+    timing = Map.put(timing, :now, wait_now(opts))
+    {:finished, effects} = Foreman.RequestWait.step(state, {:timeout, body}, timing)
+
+    if {:reply, :result} in effects,
+      do: {4, body},
+      else: wait_timeout(request, body)
+  end
+
+  defp wait_timeout(request, body) do
+    body = if request["ids"], do: Map.put(body, "ids", request["ids"]), else: body
+
+    cond do
+      Foreman.RequestWait.snapshot?(nil, body) ->
+        {9, body}
+
+      Foreman.RequestWait.missing?(nil, body) ->
+        message = "request has not reached the board yet"
+
+        {9,
+         Map.merge(body, %{
+           "kind" => "not_found_yet",
+           "error" => "not_found_yet",
+           "message" => message,
+           "warning" => message,
+           "hint" => "foreman wait #{request["id"] || "--any " <> Enum.join(request["ids"], " ")}"
+         })}
+
+      true ->
+        {result_code(body, 10), body}
+    end
+  end
+
+  defp diagnostics(%{"kind" => "saved"}), do: :ok
+  defp diagnostics(body) when not is_map_key(body, "kind"), do: :ok
+
+  defp diagnostics(body) do
+    IO.puts(:stderr, "error: #{body["message"]}")
+    IO.puts(:stderr, "hint: #{body["hint"]}")
+  end
 
   defp warn(args, message) do
-    if "--json" in args or List.first(args) == "wait",
-      do: IO.puts(Jason.encode!(%{warning: message})),
-      else: IO.puts("warning: " <> message)
+    kind =
+      if String.starts_with?(message, "foreman unavailable"), do: "unavailable", else: "usage"
 
-    0
+    body = %{kind: kind, message: message, warning: message, hint: "foreman help"}
+
+    if "--json" in args or List.first(args) == "wait" do
+      IO.puts(Jason.encode!(body))
+    else
+      IO.puts(:stderr, "error: " <> message)
+      IO.puts(:stderr, "hint: foreman help")
+    end
+
+    {_, positional, _} = OptionParser.parse(args, strict: @switches)
+
+    if List.first(positional) in ["ask", "withdraw", "card-reply", "answer", "epic", "wait"] and
+         Enum.take(positional, 2) != ["ask", "session_waiting"],
+       do: result_code(%{"kind" => kind}, 0),
+       else: 0
   end
 
   defp format(%{"id" => id, "url" => url}),
@@ -287,13 +410,13 @@ defmodule Foreman.CLI do
   defp format(%{"error" => "not_pending", "state" => state}),
     do: "Card cannot be updated; current state: #{state}"
 
-  defp format(%{"error" => code, "message" => message}),
-    do: code <> ": " <> message
+  defp format(%{"standing_answer" => _} = body), do: Jason.encode!(body)
 
   defp format(%{"error" => "card_unclear", "missing" => missing}),
     do: "card_unclear: Missing " <> Enum.join(missing, ", ")
 
-  defp format(%{"standing_answer" => _} = body), do: Jason.encode!(body)
+  defp format(%{"error" => code, "message" => message}),
+    do: code <> ": " <> message
 
   defp format(%{"warning" => warning}), do: "warning: " <> warning
 
@@ -561,6 +684,25 @@ defmodule Foreman.CLI do
         else
           {:error,
            "Use FOREMAN_ACTOR=claude and FOREMAN_SESSION=<name> with note --all-coordinators <text>."}
+        end
+
+      {[], ["session", "report"]} ->
+        request =
+          request_identity(opts, defaults)
+          |> Map.merge(%{
+            "action" => "session_report",
+            "state" => opts[:state],
+            "kind" => opts[:kind],
+            "seq" => opts[:seq],
+            "started_at" => opts[:started_at],
+            "transient" => true
+          })
+
+        if Foreman.SessionReport.valid?(request) do
+          {:ok, %{request: request, json: opts[:json] || false}}
+        else
+          {:error,
+           "session report requires a registered session name, --state working|idle|waiting, --seq <non-negative integer>, and --kind question|permission|usage_limit only for waiting"}
         end
 
       {[], ["session", "register"]} ->

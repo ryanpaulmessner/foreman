@@ -19,7 +19,7 @@ defmodule ForemanWeb.RequestCount do
      |> attach_hook(:request_count, :handle_info, &handle_info/2)
      |> attach_hook(:notification_sync, :handle_event, fn
        "notification_sync", _, socket ->
-         {:halt, %{requests: notification_requests(Foreman.Requests.pending())}, socket}
+         {:halt, %{requests: notification_requests(Foreman.Requests.pending_visible())}, socket}
 
        _, _, socket ->
          {:cont, socket}
@@ -35,7 +35,7 @@ defmodule ForemanWeb.RequestCount do
   end
 
   defp pending do
-    {:ok, Foreman.Requests.pending()}
+    {:ok, Foreman.Requests.pending_visible()}
   rescue
     e -> if Foreman.Repo.unavailable?(e), do: :error, else: reraise(e, __STACKTRACE__)
   end
@@ -53,8 +53,21 @@ defmodule ForemanWeb.RequestCount do
   end
 
   defp notification_requests(pending) do
+    wakes = Foreman.Snoozes.latest_wakes(Enum.map(pending, & &1.id))
+
     Enum.map(pending, fn request ->
-      %{id: request.id, kind: request.kind, ticket: request.bead_id}
+      notification = %{id: request.id, kind: request.kind, ticket: request.bead_id}
+
+      case wakes[request.id] do
+        nil ->
+          notification
+
+        wake ->
+          Map.merge(notification, %{
+            id: "#{request.id}:snooze:#{wake.id}",
+            title: Foreman.Snoozes.wake_title(request)
+          })
+      end
     end)
   end
 

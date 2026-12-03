@@ -18,6 +18,8 @@ stateDiagram-v2
     showing --> closed: close / keep_input(open_card), clear_lines(your_action)
     showing --> open: resolved [others_pending?] / clear_lines(your_action), result_line(card), drop_input(card), open_card(next), show_rows(list)
     showing --> empty: resolved / clear_lines(your_action), result_line(card), drop_input(card), show_rows(list)
+    showing --> open: snoozed [others_pending?] / clear_lines(your_action), keep_input(open_card), result_line(card), open_card(next), show_rows(list)
+    showing --> empty: snoozed / clear_lines(your_action), keep_input(open_card), result_line(card), show_rows(list)
     showing --> failed: resolve_failed / clear_lines(your_action), error_line(card)
     state "fresh: loading, empty" as fresh
     state "showing: open, failed" as showing
@@ -39,6 +41,7 @@ stateDiagram-v2
 | loading | open_row | stay | stale_line(page) |
 | loading | close | ignored |  |
 | loading | resolved | invalid |  |
+| loading | snoozed | invalid |  |
 | loading | resolve_failed | invalid |  |
 | loading | line_expired | stay | remove_line(line) |
 | loading | dismiss_line | stay | remove_line(line) |
@@ -52,6 +55,7 @@ stateDiagram-v2
 | empty | open_row | stay | stale_line(page) |
 | empty | close | ignored |  |
 | empty | resolved | invalid |  |
+| empty | snoozed | invalid |  |
 | empty | resolve_failed | invalid |  |
 | empty | line_expired | stay | remove_line(line) |
 | empty | dismiss_line | stay | remove_line(line) |
@@ -63,6 +67,7 @@ stateDiagram-v2
 | closed | open_row | stay | stale_line(page) |
 | closed | close | ignored |  |
 | closed | resolved | invalid |  |
+| closed | snoozed | invalid |  |
 | closed | resolve_failed | invalid |  |
 | closed | line_expired | stay | remove_line(line) |
 | closed | dismiss_line | stay | remove_line(line) |
@@ -77,6 +82,8 @@ stateDiagram-v2
 | open | close | -> closed | keep_input(open_card), clear_lines(your_action), close_card(open) |
 | open | resolved [others_pending?] | -> open | clear_lines(your_action), result_line(card), drop_input(card), open_card(next), show_rows(list) |
 | open | resolved | -> empty | clear_lines(your_action), result_line(card), drop_input(card), show_rows(list), close_card(open) |
+| open | snoozed [others_pending?] | -> open | clear_lines(your_action), keep_input(open_card), result_line(card), open_card(next), show_rows(list) |
+| open | snoozed | -> empty | clear_lines(your_action), keep_input(open_card), result_line(card), show_rows(list), close_card(open) |
 | open | resolve_failed | -> failed | clear_lines(your_action), error_line(card) |
 | open | line_expired | stay | remove_line(line) |
 | open | dismiss_line | stay | remove_line(line) |
@@ -91,6 +98,8 @@ stateDiagram-v2
 | failed | close | -> closed | clear_error(card), keep_input(open_card), clear_lines(your_action), close_card(open) |
 | failed | resolved [others_pending?] | -> open | clear_error(card), clear_lines(your_action), result_line(card), drop_input(card), open_card(next), show_rows(list) |
 | failed | resolved | -> empty | clear_error(card), clear_lines(your_action), result_line(card), drop_input(card), show_rows(list), close_card(open) |
+| failed | snoozed [others_pending?] | -> open | clear_error(card), clear_lines(your_action), keep_input(open_card), result_line(card), open_card(next), show_rows(list) |
+| failed | snoozed | -> empty | clear_error(card), clear_lines(your_action), keep_input(open_card), result_line(card), show_rows(list), close_card(open) |
 | failed | resolve_failed | -> failed | clear_lines(your_action), error_line(card) |
 | failed | line_expired | stay | remove_line(line) |
 | failed | dismiss_line | stay | remove_line(line) |
