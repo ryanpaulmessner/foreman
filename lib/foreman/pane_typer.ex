@@ -13,7 +13,10 @@ defmodule Foreman.PaneTyper do
 
   Claude uses styled captures and 20-grapheme chunks, 80 ms apart, to avoid
   collapsed pastes. Pi uses plain captures and one literal batch. `:chunk_delay`
-  and `:key_delay` set the pacing and final render delay in milliseconds.
+  sets chunk pacing in milliseconds. After typing, read-back polls every 100 ms
+  for up to 2000 ms, without sending keys. An equal read must still pass the idle
+  check before Enter. `:readback_timeout`, `:readback_clock` (monotonic milliseconds)
+  and `:readback_sleep` are injectable. There is no fixed final render sleep.
 
   The lock covers one attempt across processes on this board node, not across
   board instances. Owner death or a board restart releases it without replay.
@@ -67,10 +70,11 @@ defmodule Foreman.PaneTyper do
   defp type_checked(pane, harness, text, run, opts) do
     case type_chunks(pane, harness, text, run, opts) do
       {:ok, _} ->
-        Process.sleep(Keyword.get(opts, :key_delay, 150))
+        clock = Keyword.get(opts, :readback_clock, fn -> System.monotonic_time(:millisecond) end)
+        sleep = Keyword.get(opts, :readback_sleep, &Process.sleep/1)
+        deadline = clock.() + Keyword.get(opts, :readback_timeout, 2000)
 
-        with {:ok, actual} <- read(pane, harness, run),
-             true <- PromptBox.equal?(actual, text),
+        with true <- read_back(pane, harness, text, run, clock, sleep, deadline),
              true <- idle?(opts) do
           case run.(["send-keys", "-t", pane, "Enter"]) do
             {:ok, _} -> next(:typing, :submitted)
@@ -85,6 +89,31 @@ defmodule Foreman.PaneTyper do
     end
   rescue
     _ -> next(:typing, :failed)
+  end
+
+  defp read_back(pane, harness, text, run, clock, sleep, deadline) do
+    equal? =
+      case read(pane, harness, run) do
+        {:ok, actual} -> PromptBox.equal?(actual, text)
+        _ -> false
+      end
+
+    remaining = deadline - clock.()
+
+    cond do
+      equal? and remaining >= 0 ->
+        true
+
+      remaining <= 0 ->
+        false
+
+      true ->
+        sleep.(min(100, remaining))
+
+        if clock.() <= deadline,
+          do: read_back(pane, harness, text, run, clock, sleep, deadline),
+          else: false
+    end
   end
 
   defp type_chunks(pane, harness, text, run, opts) do

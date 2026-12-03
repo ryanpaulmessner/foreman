@@ -500,6 +500,10 @@ defmodule Foreman.AgentSessions do
                 else: attrs
 
             updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
+
+            if :output_changed in events,
+              do: Foreman.QueuedNotes.observe_target(updated.id, now: at)
+
             changed(updated)
             {:ok, updated}
           else

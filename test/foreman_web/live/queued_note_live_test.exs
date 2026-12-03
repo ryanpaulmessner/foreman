@@ -145,7 +145,7 @@ defmodule ForemanWeb.QueuedNoteLiveTest do
     view |> element("#card-note-withdraw-#{r.id}") |> render_click()
 
     assert has_element?(view, "#card-result-#{r.id}", "The note to fm-epic was not sent.")
-    assert %{state: "withdrawn"} = QueuedNotes.for_request(r.id)
+    assert %{state: "cancelled"} = QueuedNotes.for_request(r.id)
 
     idle(ctx)
     QueuedNotes.run()

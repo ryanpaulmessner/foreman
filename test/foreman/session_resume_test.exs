@@ -217,7 +217,7 @@ defmodule Foreman.SessionResumeTest do
       assert AgentSessions.get(row.id).parent_id == new.id
       note = Foreman.QueuedNotes.open_relaunch(row.id)
       assert note.coordinator_id == new.id
-      assert note.state == "queued"
+      assert note.state == "waiting"
       assert note.text == "[foreman note from board] Relaunch the build for fm-9mm.24 on feat/b."
       calls = calls()
       assert opened(calls)
@@ -661,7 +661,7 @@ defmodule Foreman.SessionResumeTest do
 
       assert [] = for(args <- calls(), "send-keys" in args, do: args)
 
-      assert %{state: "queued", coordinator_id: coordinator_id, subject_id: subject_id} =
+      assert %{state: "waiting", coordinator_id: coordinator_id, subject_id: subject_id} =
                Foreman.QueuedNotes.for_request(request.id)
 
       assert {coordinator_id, subject_id} == {parent.id, row.id}

@@ -1,22 +1,23 @@
 defmodule Foreman.QueuedNotes.Note do
   @moduledoc """
-  A note the board types into a coordinator's pane once its prompt is idle (fm-9mm.23).
+  A message the board types into a target session's pane once its prompt is idle.
   `state` is a `Foreman.QueuedNote` state, written only by `Foreman.QueuedNotes`.
   """
   use Ecto.Schema
 
   @foreign_key_type :binary_id
   schema "queued_notes" do
-    # "answer" (R9 answer to an ended build's card) or "relaunch" (Relaunch build).
     field :kind, :string
     field :state, :string
     belongs_to :coordinator, Foreman.AgentSession
     # The ended session the note is about.
     belongs_to :subject, Foreman.AgentSession
     belongs_to :request, Foreman.Requests.Request
+    belongs_to :sender, Foreman.AgentSession
+    field :hold_until, :utc_datetime_usec
+    field :entered_at, :utc_datetime_usec
     # The whole message as typed, prefix included.
     field :text, :string
-    # Why a note failed: "typing_failed" or "lost".
     field :reason, :string
     field :claimed_at, :utc_datetime_usec
     field :done_at, :utc_datetime_usec
