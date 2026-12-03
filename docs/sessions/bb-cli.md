@@ -133,14 +133,35 @@ when the outage lasted at least 10 seconds.
 
 `wait --any <uuid> <uuid> ...` polls each distinct ID once per round using the same API.
 It prints the first resolved request in argument order, unchanged: read `.id` and `.state`
-as with a single wait. An unknown ID takes precedence over a resolved request and returns
-`error: not_found`, `id` and all watched `ids`; it is never silently skipped.
+as with a single wait. A final state takes precedence over a missing ID.
+If no request is final, missing IDs follow the same grace period as a single wait.
 At timeout, the single-wait result carries an additional `ids` array naming every watched
 request. Its `id` and `state`, when present, describe one request, not the whole set.
 Zero performs one round. HTTP calls retain their bounded transport timeouts, so a deadline
 can overrun by one round (one call for plain wait).
 
-Ask and wait always exit 0, including refusals and malformed input. Wait never spools.
+Card commands (except `ask session_waiting`), epic events and `wait` use these exit codes:
+
+| Code | Result |
+| --- | --- |
+| 0 | saved or queued; for wait, any final state, including declined |
+| 2 | usage |
+| 3 | out_of_order |
+| 4 | refused; for wait, still not found after 60 seconds |
+| 5 | unknown |
+| 6 | not_saved |
+| 7 | token_missing or token_rejected |
+| 8 | too_large |
+| 9 | wait timeout with an unresolved request |
+| 10 | unavailable; for wait, no poll got an answer before timeout |
+
+Wait never spools. A missing ID prints `not_found_yet` and keeps polling for the first
+60 seconds of the call. A shorter timeout returns 9 with `not_found_yet`; keep the ID
+and wait again. After `queued` or `unknown`, wait on the returned ID, never ask again.
+Plain ask results retain their ID even with a nonzero exit code. In scripts using
+`set -e`, capture the code in an `if` statement so the output is still read. Exit 0
+from wait means a final state, not permission: inspect `state` and `outcome`.
+Ticket stage events, session commands and reads other than wait keep their previous codes.
 
 The authenticated `/api/commands` envelope adds:
 
@@ -151,8 +172,8 @@ The authenticated `/api/commands` envelope adds:
   the CLI owns polling. It does not resolve ticket prefixes or force a beads read.
 
 The ask's envelope UUID is also its durable request ID. An offline spool warning's
-`request_id` can therefore be passed to `wait` after replay. Before replay it returns
-`not_found`; a warning is not a successful ask. Replaying the same envelope creates
+`request_id` can therefore be passed to `wait` before or after replay. Before replay it
+polls with `not_found_yet` during the grace period; a warning is not a successful ask. Replaying the same envelope creates
 one request. Answers and declines are browser actions, not agent command verbs.
 Withdrawal uses `action: "withdraw"`, `id: <request-uuid>`, `reason`, `actor`, and `session`,
 plus a fresh envelope `request_id` for idempotent delivery.
