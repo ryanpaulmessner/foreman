@@ -413,6 +413,8 @@ defmodule Foreman.AgentSessions do
       state: row.state,
       kind: row.kind,
       open_cards: length(cards),
+      snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
+      timezone: Foreman.Snoozes.timezone(),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
       stage: if(row.project && row.ticket, do: stage(row.project, row.ticket)),
       state_at: row.state_at,

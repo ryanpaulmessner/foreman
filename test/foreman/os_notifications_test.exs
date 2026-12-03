@@ -65,6 +65,38 @@ defmodule Foreman.OsNotificationsTest do
     refute_receive {:ran, _, _}, 50
   end
 
+  test "a snoozed request sends no ordinary notification" do
+    pid = start()
+    request = ask("Later?")
+    now = DateTime.utc_now()
+    {:ok, _} = Foreman.Snoozes.put("card", request.id, DateTime.add(now, 3600), now: now)
+    changed(pid, request.id)
+    refute_receive {:ran, _, _}, 50
+  end
+
+  test "each wake posts once, including after notifier restart" do
+    request = ask("Back now?")
+    pid = start()
+    now = DateTime.utc_now()
+
+    for _ <- 1..2 do
+      {:ok, _} = Foreman.Snoozes.put("card", request.id, DateTime.add(now, 3600), now: now)
+      changed(pid, request.id)
+      refute_receive {:ran, _, _}, 20
+      {:ok, _} = Foreman.Snoozes.wake("card", request.id)
+      changed(pid, request.id)
+      assert_receive {:ran, "osascript", args}
+      assert "Back from snooze: Back now?" in args
+      changed(pid, request.id)
+      refute_receive {:ran, _, _}, 20
+    end
+
+    stop_supervised!(OsNotifications)
+    restarted = start()
+    changed(restarted, request.id)
+    refute_receive {:ran, _, _}, 50
+  end
+
   test "the periodic scan catches a request whose event was missed" do
     pid = start()
     _request = ask("Missed?")
