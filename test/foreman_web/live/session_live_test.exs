@@ -100,7 +100,7 @@ defmodule ForemanWeb.SessionLiveTest do
     )
   end
 
-  for signal <- [nil, "activity", "title", "rule", "report"] do
+  for signal <- [nil, "activity", "title", "rule", "report", "screen"] do
     test "output age is shown only for activity evidence: #{inspect(signal)}", %{conn: conn} do
       row = agent_session(name: "evidence", kind: "epic_coordinator")
       {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)

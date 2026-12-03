@@ -17,7 +17,7 @@ Foreman.SessionStatus.decide(%{
   title_changed_at: 1_000,
   now: 1_119
 })
-# %{status: :idle, kind: nil, signal: :title, rule_id: nil, matched_lines: []}
+# %{status: :idle, kind: nil, signal: :screen, rule_id: nil, matched_lines: []}
 ```
 
 Times are seconds on one caller-supplied clock. Fractional seconds are allowed.
@@ -31,7 +31,7 @@ A report wins only when its time is newer than both screen-change times.
 
 The result always has `status`, `kind`, `signal`, `rule_id`, and `matched_lines`.
 Statuses are `:working`, `:idle`, and `:waiting`. Signals are `:report`, `:title`,
-`:rule`, and `:activity`. Only a waiting result has a kind. Only a rule result has
+`:rule`, `:screen`, and `:activity`. Only a waiting result has a kind. Only a rule result has
 a rule id and matched lines. Those lines are the full region the rule read,
 without ANSI CSI codes or blank lines.
 
@@ -43,7 +43,7 @@ absent prompt, and a conflicting report answer. Activity-only fallback keeps its
 120-second threshold. Read errors preserve history; ended sessions lose their
 cache entries.
 
-The monitor stores `status_signal` (`report`, `title`, `rule`, or `activity`) and
+The monitor stores `status_signal` (`report`, `title`, `rule`, `screen`, or `activity`) and
 `status_rule` (the matched rule id, otherwise null) with lifecycle changes.
 `report_state`, `report_seq`, and `report_at` are nullable and reserved for report
 ingestion. Stored report states are `working`, `idle`, `waiting.permission`,
@@ -53,6 +53,22 @@ function's kind. No report endpoint is added here.
 Screen caches and activity times stay in monitor memory between status changes.
 A monitor restart starts new confirmation reads. The row's output mark and time
 are saved only with a status or evidence change, not for every output byte.
+
+## Signal order
+
+1. A fresh agent report.
+2. A working rule on the live screen, or a spinner title outside tmux.
+3. A waiting prompt rule.
+4. A prompt box, with no working or waiting rule: idle after two reads.
+5. Activity, with the existing 120-second quiet time.
+
+The `✳` title is not an idle signal. Claude Code 2.1.335 keeps that title
+while working in tmux. A missing prompt box falls back to activity.
+
+The monitor captures a Claude screen when its activity mark changes, its last
+decision was working, or confirmation is pending. Confirmed idle and waiting
+reuse the screen while the mark stays unchanged. Title changes alone do not
+cause a capture. A shell command bypasses Claude screen rules.
 
 ## Rules
 
@@ -65,6 +81,13 @@ Regions are either `last_non_empty_lines` with a count, or
 `after_last_horizontal_rule` set to true. Horizontal rules contain at least
 three solid `─` characters. Dashed diff fences do not split a dialog. No solid
 boundary means an empty region for the second form.
+
+Working rules read `prompt_footer` or the last `above_prompt` non-empty lines.
+Both require the last two plain rule lines within the bottom 12 non-empty
+lines, with `❯` on the first row between them. Suggestion text is allowed.
+The footer rule matches `esc to interrupt`; the other matches a spinner with
+a running timer, including narrow terminals that omit token counts. Quoted
+interrupt text above an idle box does not match the footer rule.
 
 [The saved screens](../test/fixtures/session_status/README.md) record the real
 capture procedure and the match and no-match pairs for every rule.

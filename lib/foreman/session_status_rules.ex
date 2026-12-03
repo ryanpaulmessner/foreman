@@ -14,17 +14,50 @@ defmodule Foreman.SessionStatusRules do
          |> Jason.decode!()
          |> Enum.map(fn rule ->
            Map.merge(rule, %{
-             "state" => Map.fetch!(%{"waiting" => :waiting}, rule["state"]),
+             "state" =>
+               Map.fetch!(%{"waiting" => :waiting, "working" => :working}, rule["state"]),
              "kind" =>
-               Map.fetch!(%{"permission" => :permission, "question" => :question}, rule["kind"]),
+               Map.fetch!(
+                 %{"permission" => :permission, "question" => :question, nil => nil},
+                 rule["kind"]
+               ),
              "must_match" => Enum.map(rule["must_match"], &Regex.compile!(&1, "u")),
              "must_not_match" => Enum.map(rule["must_not_match"], &Regex.compile!(&1, "u"))
            })
          end)
 
+  @doc "Whether the live bottom contains Claude's prompt box, including suggestion text."
+  def prompt_box?(screen), do: not is_nil(prompt_box(lines(screen)))
+
+  defp lines(screen) do
+    screen
+    |> String.replace(~r/\e\[[0-?]*[ -\/]*[@-~]/, "")
+    |> String.split("\n")
+  end
+
+  defp prompt_box(lines) do
+    bottom = lines |> Enum.reject(&(String.trim(&1) == "")) |> Enum.take(-12)
+
+    boundaries =
+      bottom
+      |> Enum.with_index()
+      |> Enum.filter(fn {line, _} -> Regex.match?(~r/\A\s*─{3,}\s*\z/u, line) end)
+      |> Enum.take(-2)
+
+    case boundaries do
+      [{_, top}, {_, base}] when base > top + 1 ->
+        if Regex.match?(~r/\A\s*❯/u, Enum.at(bottom, top + 1)) do
+          %{above: Enum.take(bottom, top), footer: Enum.drop(bottom, base + 1)}
+        end
+
+      _ ->
+        nil
+    end
+  end
+
   @spec match(String.t()) :: Foreman.SessionStatus.result() | nil
   def match(screen) do
-    lines = screen |> String.replace(~r/\e\[[0-?]*[ -\/]*[@-~]/, "") |> String.split("\n")
+    lines = lines(screen)
 
     Enum.find_value(@rules, fn rule ->
       region = region(lines, rule["region"])
@@ -41,6 +74,20 @@ defmodule Foreman.SessionStatusRules do
         }
       end
     end)
+  end
+
+  defp region(lines, %{"above_prompt" => count}) do
+    case prompt_box(lines) do
+      nil -> []
+      box -> Enum.take(box.above, -count)
+    end
+  end
+
+  defp region(lines, %{"prompt_footer" => true}) do
+    case prompt_box(lines) do
+      nil -> []
+      box -> box.footer
+    end
   end
 
   defp region(lines, %{"after_last_horizontal_rule" => true}) do

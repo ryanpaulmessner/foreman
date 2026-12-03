@@ -11,8 +11,6 @@ defmodule Foreman.SessionTargets do
     socket =
       Keyword.get(opts, :socket, Application.get_env(:foreman, :external_tmux_socket, "default"))
 
-    # The activity fields feed the lifecycle's output observer in the same call
-    # (`Foreman.AgentSessions.observe_panes/3`); a listing without them still parses.
     format =
       "\#{pane_id}\t\#{window_id}\t\#{session_name}\t\#{window_name}\t\#{pane_active}\t\#{@build}\t\#{@foreman-session}" <>
         "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}"

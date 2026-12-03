@@ -22,7 +22,6 @@ defmodule Foreman.SessionRegistry do
 
     with {:ok, panes} <- Foreman.SessionTargets.list(opts) do
       Foreman.AgentSessions.end_missing(agents, panes)
-      # The same listing drives working and idle: no further tmux call (Decision 7).
       history = Foreman.AgentSessions.observe_panes(agents, panes, history, opts)
 
       for row <- rows, not Foreman.SessionTargets.present?(panes, row.window) do

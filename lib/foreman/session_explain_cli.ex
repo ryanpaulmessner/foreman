@@ -35,8 +35,9 @@ defmodule Foreman.SessionExplainCLI do
 
   defp order(%{signal: :report}), do: 1
   defp order(%{signal: :title, status: :working}), do: 2
+  defp order(%{signal: :rule, status: :working}), do: 2
   defp order(%{signal: :rule}), do: 3
-  defp order(%{signal: :title, status: :idle}), do: 4
+  defp order(%{signal: :screen}), do: 4
   defp order(%{signal: :activity}), do: 5
 
   defp format(result) do

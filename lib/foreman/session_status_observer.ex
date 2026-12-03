@@ -24,7 +24,7 @@ defmodule Foreman.SessionStatusObserver do
     }
 
     candidate = SessionStatus.decide(input)
-    capture_key = {title, mark}
+    capture_key = mark
 
     with {:ok, screen} <- screen(row, pane, input, candidate, previous, capture_key, opts) do
       report = report(row)
@@ -38,10 +38,7 @@ defmodule Foreman.SessionStatusObserver do
       candidate = SessionStatus.decide(%{input | screen: screen, report: report})
       current = Map.merge(previous, %{title: title, title_at: title_at, activity: activity})
 
-      current =
-        if candidate.signal == :title and candidate.status == :working,
-          do: Map.delete(current, :capture_key),
-          else: Map.merge(current, %{capture_key: capture_key, screen: screen})
+      current = Map.merge(current, %{capture_key: capture_key, screen: screen})
 
       {idle, _} =
         SessionStatusConfirmation.step(
@@ -69,7 +66,7 @@ defmodule Foreman.SessionStatusObserver do
         )
 
       {candidate, current} = confirm_report(candidate, report, current)
-      current = Map.merge(current, %{idle: idle, absent: absent})
+      current = Map.merge(current, %{idle: idle, absent: absent, decision: candidate.status})
 
       clear =
         case {waiting_kind, absent} do
@@ -181,10 +178,7 @@ defmodule Foreman.SessionStatusObserver do
       input.harness != "claude" or (candidate.signal == :activity and shell?(input.command)) ->
         {:ok, ""}
 
-      candidate.signal == :title and candidate.status == :working ->
-        {:ok, ""}
-
-      previous[:capture_key] == key ->
+      previous[:capture_key] == key and confirmed_rest?(previous) ->
         {:ok, previous.screen}
 
       true ->
@@ -193,6 +187,12 @@ defmodule Foreman.SessionStatusObserver do
         target = if opts[:socket], do: %{target | socket: opts[:socket]}, else: target
         PaneCapture.read(target, opts)
     end
+  end
+
+  defp confirmed_rest?(previous) do
+    (previous[:decision] == :waiting or
+       (previous[:decision] == :idle and previous[:idle] == :confirmed)) and
+      previous[:absent] != :once and previous[:report_confirmation] != :once
   end
 
   defp shell?(command),

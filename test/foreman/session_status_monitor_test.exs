@@ -25,7 +25,9 @@ defmodule Foreman.SessionStatusMonitorTest do
 
   defp tick(history, title, mark, opts \\ []) do
     parent = self()
-    screen = Keyword.get(opts, :screen, "")
+
+    screen =
+      Keyword.get(opts, :screen, File.read!("test/fixtures/session_status/idle_after_turn.txt"))
 
     runner = fn _, args, _ ->
       send(parent, {:tmux, args})
@@ -42,7 +44,7 @@ defmodule Foreman.SessionStatusMonitorTest do
     Foreman.Sessions.reconcile(history, Keyword.merge([runner: runner, now: @now], opts))
   end
 
-  test "spinner to idle fires quiet only on the second read" do
+  test "working to a prompt box fires quiet only on the second read" do
     row = session()
     history = tick(%{}, "⠋ Example", "1")
     assert AgentSessions.get(row.id).state == "working"
@@ -50,7 +52,7 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert AgentSessions.get(row.id).state == "working"
     _history = tick(history, "✳ Example", "2")
     assert AgentSessions.get(row.id).state == "idle"
-    assert AgentSessions.get(row.id).status_signal == "title"
+    assert AgentSessions.get(row.id).status_signal == "screen"
   end
 
   for {fixture, waiting} <- [
@@ -76,7 +78,10 @@ defmodule Foreman.SessionStatusMonitorTest do
     for n <- 1..10 do
       row = session("claude#{n}", %{pane_id: "%#{n}"})
       AgentSessions.fire(row, :output_changed)
-      row |> Ecto.Changeset.change(status_signal: "title") |> Repo.update!()
+
+      row
+      |> Ecto.Changeset.change(status_signal: "rule", status_rule: "working")
+      |> Repo.update!()
     end
 
     parent = self()
@@ -97,9 +102,13 @@ defmodule Foreman.SessionStatusMonitorTest do
     runner = fn _, args, _ ->
       send(parent, {:tmux, args})
 
-      {Enum.map_join(1..10, "\n", fn n ->
-         "%#{n}\t@#{n}\twork\tclaude#{n}\t1\t\t\t#{System.unique_integer([:positive])}\t1\t0\t0,0\t⠋ Example\tclaude"
-       end), 0}
+      if "capture-pane" in args do
+        {File.read!("test/fixtures/session_status/working_spinner.txt"), 0}
+      else
+        {Enum.map_join(1..10, "\n", fn n ->
+           "%#{n}\t@#{n}\twork\tclaude#{n}\t1\t\t\t#{System.unique_integer([:positive])}\t1\t0\t0,0\t✳ Example\tclaude"
+         end), 0}
+      end
     end
 
     Enum.reduce(1..100, %{}, fn _, history ->
@@ -108,8 +117,9 @@ defmodule Foreman.SessionStatusMonitorTest do
 
     refute_received :session_write
     commands = calls()
-    assert length(commands) == 100
-    assert Enum.all?(commands, &("list-panes" in &1))
+    assert length(commands) == 1_100
+    assert Enum.count(commands, &("list-panes" in &1)) == 100
+    assert Enum.count(commands, &("capture-pane" in &1)) == 1_000
   end
 
   test "a missing pane ends the session" do
@@ -131,16 +141,50 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert AgentSessions.get(row.id).state == "idle"
   end
 
-  test "cached screen is reused until title or activity changes" do
+  test "working and unconfirmed idle capture even without mark changes" do
     session()
-    history = tick(%{}, "⠋ Example", "1")
-    assert Enum.count(calls(), &("capture-pane" in &1)) == 0
-    history = tick(history, "✳ Example", "2")
+    screen = File.read!("test/fixtures/session_status/working_spinner.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
     assert Enum.count(calls(), &("capture-pane" in &1)) == 1
-    history = tick(history, "✳ Example", "2")
-    assert Enum.count(calls(), &("capture-pane" in &1)) == 0
-    _history = tick(history, "✳ Example", "3")
+    history = tick(history, "✳ Example", "1", screen: screen)
     assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    history = tick(history, "✳ Example", "1")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    history = tick(history, "✳ Example", "1")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    history = tick(history, "✳ Renamed", "1")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 0
+    _history = tick(history, "✳ Renamed", "2")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+  end
+
+  test "confirmed waiting reuses its screen until the mark changes" do
+    row = session()
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    history = tick(history, "✳ Renamed", "1")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 0
+    assert AgentSessions.get(row.id).state == "waiting.permission"
+    history = tick(history, "✳ Renamed", "2")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    assert AgentSessions.get(row.id).state == "waiting.permission"
+    tick(history, "✳ Renamed", "2")
+    assert Enum.count(calls(), &("capture-pane" in &1)) == 1
+    assert AgentSessions.get(row.id).state == "idle"
+  end
+
+  test "an idle prompt stays idle while shell output changes the mark" do
+    row = session()
+    history = tick(%{}, "✳ Example", "1")
+    history = tick(history, "✳ Example", "2")
+
+    Enum.reduce(3..10, history, fn n, history ->
+      history = tick(history, "✳ Example", to_string(n))
+      assert AgentSessions.get(row.id).state == "idle"
+      assert AgentSessions.get(row.id).status_signal == "screen"
+      history
+    end)
   end
 
   test "a tmux error changes neither status nor confirmation history" do
@@ -243,10 +287,10 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert AgentSessions.get(row.id).status_signal == "report"
     _history = tick(history, "✳ Example", "2", now: DateTime.add(@now, 6))
     assert AgentSessions.get(row.id).state == "idle"
-    assert AgentSessions.get(row.id).status_signal == "title"
+    assert AgentSessions.get(row.id).status_signal == "screen"
   end
 
-  test "board sessions share one window listing and use title status" do
+  test "board sessions share one window listing and use screen status" do
     for n <- 1..2 do
       id = Ecto.UUID.generate()
 
@@ -288,7 +332,7 @@ defmodule Foreman.SessionStatusMonitorTest do
            end), 0}
 
         "capture-pane" in args ->
-          {"", 0}
+          {File.read!("test/fixtures/session_status/idle_after_turn.txt"), 0}
 
         "display-message" in args ->
           {"1", 0}
@@ -301,7 +345,7 @@ defmodule Foreman.SessionStatusMonitorTest do
     calls = calls()
     assert Enum.count(calls, &("list-windows" in &1)) == 2
     assert Enum.count(calls, &("list-panes" in &1)) == 2
-    assert Enum.count(calls, &("capture-pane" in &1)) == 2
+    assert Enum.count(calls, &("capture-pane" in &1)) == 4
   end
 
   defp calls(acc \\ []) do
