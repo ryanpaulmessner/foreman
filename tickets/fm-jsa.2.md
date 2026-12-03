@@ -2,7 +2,7 @@
 id: fm-jsa.2
 title: "One typing function for every path that types"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.1"]
