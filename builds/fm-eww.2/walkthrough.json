@@ -1,0 +1,55 @@
+{
+  "intro": "Ended sessions keep their last saved screen and show its age and source. The monitor saves changed output at most once a minute without an open session page. This scratch preview already contains six ended sessions and one live pane.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "Read the screen saved by the monitor.",
+      "changed": "Background monitoring now saves output even when nobody opens the session page.",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000001?tab=output", "wait #session-output-head"],
+      "see": "The saved terminal output has a Screen from … ago timestamp and says it was saved 60 s before the session ended.",
+      "check": "#session-output-head:has-text('Screen from'):has-text('ago'):has-text('saved 60 s before the session ended.'):has(time[title])"
+    },
+    {
+      "say": "Read the screen saved on agent exit.",
+      "changed": "The launch shell captures the final screen before its press-Enter prompt.",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000002?tab=output", "wait #session-output-head"],
+      "see": "Screen from … ago is followed by saved when the agent exited.",
+      "check": "#session-output-head:has-text('Screen from'):has-text('ago'):has-text('saved when the agent exited.'):has(time[title])"
+    },
+    {
+      "say": "Read the screen saved by Stop.",
+      "changed": "The saved-screen caption includes the screen's age alongside the existing source.",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000003?tab=output", "wait #session-output-head"],
+      "see": "Screen from … ago is followed by saved when you pressed Stop.",
+      "check": "#session-output-head:has-text('Screen from'):has-text('ago'):has-text('saved when you pressed Stop.'):has(time[title])"
+    },
+    {
+      "say": "Read the screen saved by Park.",
+      "changed": "",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000004?tab=output", "wait #session-output-head"],
+      "see": "Screen from … ago is followed by saved when the session was parked.",
+      "check": "#session-output-head:has-text('Screen from'):has-text('ago'):has-text('saved when the session was parked.'):has(time[title])"
+    },
+    {
+      "say": "Read a screen saved while its page was open.",
+      "changed": "Open-page saves and monitor saves share the same changed-output and 60-second policy.",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000005?tab=output", "wait #session-output-head"],
+      "see": "Screen from … ago and saved 60 s before the session ended. Open-page and monitor captures both use the poll source.",
+      "check": "#session-output-head:has-text('Screen from'):has-text('ago'):has-text('saved 60 s before the session ended.'):has(time[title])"
+    },
+    {
+      "say": "Open an ended session with no saved screen.",
+      "changed": "",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000006?tab=output", "wait #session-output-empty"],
+      "see": "No output was saved for this session. There is no saved-screen timestamp.",
+      "check": "#session-output:not(:has(#session-output-head)) #session-output-empty:has-text('No output was saved for this session.')"
+    },
+    {
+      "say": "Watch the scratch pane produce fresh output.",
+      "changed": "The monitor also saves this live pane in the background; two saves were verified before opening its page.",
+      "do": ["goto /sessions/22222222-2222-4222-8222-000000000007?tab=output", "wait #session-output-body:has-text('Live monitor line')"],
+      "see": "The live output contains numbered Live monitor line entries from a shell printing once per second.",
+      "check": "#session-output-body:has-text('Live monitor line')"
+    }
+  ]
+}
