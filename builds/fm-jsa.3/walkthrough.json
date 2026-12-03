@@ -1,0 +1,62 @@
+{
+  "intro": "The board now distinguishes a queued note from one that was sent, not entered, or interrupted. This walkthrough shows the existing note line for each outcome and the control that stops a waiting note. These are seeded preview states, not messages sent to agents.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "A note waiting to send",
+      "changed": "The note waits for the coordinator's idle prompt. Do not send is its cancellation control.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000001", "wait #session-note-withdraw"],
+      "see": "The note to Queue coordinator waits until its prompt is idle. Do not send is available.",
+      "check": "#session-note:has-text(\"The note to Queue coordinator waits until its prompt is idle.\"):has(#session-note-withdraw)"
+    },
+    {
+      "say": "A sent answer note",
+      "changed": "The success line confirms delivery and shows the shared human time format.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000002", "wait #session-note"],
+      "see": "Sent to Queue coordinator, as a note with the question.",
+      "check": "#session-note:has-text(\"Sent to Queue coordinator\"):has-text(\"as a note with the question.\")"
+    },
+    {
+      "say": "Sent, but the coordinator did not start",
+      "changed": "This line now distinguishes a sent note without a confirmed start from an ordinary successful send.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000003", "wait #session-note"],
+      "see": "The note was sent, but Queue coordinator did not start to work on it.",
+      "check": "#session-note:has-text(\"Sent to Queue coordinator\"):has-text(\"Queue coordinator did not start to work on it.\")"
+    },
+    {
+      "say": "Text left without Enter",
+      "changed": "The line now names this outcome directly, without relying on a separate failure reason.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000004", "wait #session-note"],
+      "see": "The note was not sent. The text is in the prompt without Enter.",
+      "check": "#session-note:has-text(\"The note to Queue coordinator was not sent: the text is in the prompt without Enter.\")"
+    },
+    {
+      "say": "A failure while typing",
+      "changed": "The board does not claim a send succeeded when typing stopped with an uncertain result.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000005", "wait #session-note"],
+      "see": "The note may not have been sent because tmux stopped while the board typed it.",
+      "check": "#session-note:has-text(\"The note to Queue coordinator may not have been sent: tmux stopped while the board typed it.\")"
+    },
+    {
+      "say": "An expired note",
+      "changed": "The line says the note was not sent. It does not claim that a person withdrew it.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000006", "wait #session-note"],
+      "see": "The note to Queue coordinator was not sent.",
+      "check": "#session-note:has-text(\"The note to Queue coordinator was not sent.\")"
+    },
+    {
+      "say": "A sent relaunch note",
+      "changed": "The existing relaunch wording remains specific to a relaunch note.",
+      "do": ["goto /sessions/a3000000-0000-4000-8000-000000000007", "wait #session-note"],
+      "see": "Sent Queue coordinator the relaunch note, followed by its send time.",
+      "check": "#session-note:has-text(\"Sent Queue coordinator the relaunch note\")"
+    },
+    {
+      "say": "The same result in Recent outcomes",
+      "changed": "Answered cards use the same note line as the ended session page.",
+      "do": ["goto /needs-you", "wait #inbox-empty", "click #recent-outcomes > summary", "wait #recent-a3100000-0000-4000-8000-000000000004-note", "click #recent-a3100000-0000-4000-8000-000000000004-note"],
+      "see": "The answered card also says that the text is in the prompt without Enter.",
+      "check": "#recent-a3100000-0000-4000-8000-000000000004-note:has-text(\"the text is in the prompt without Enter.\")"
+    }
+  ]
+}

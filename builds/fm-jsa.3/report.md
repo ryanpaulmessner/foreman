@@ -183,3 +183,87 @@ blocks: `Process.sleep(Keyword.get(opts, :key_delay, 150))` followed by a single
 passes: equality on the third read enters once; mixed text never gets Enter.
 
 build state: built and verified red/green in this round. The coordinator should record the lesson ticket; this build's brief prohibits creating tickets.
+
+## Try it — queued-note lines
+
+**Preview left running:** http://localhost:4817 — app PID **2248**, listening on `127.0.0.1:4817`. PID file: `/private/tmp/msg-queue/preview.pid`. Working directory: `/Users/ryanmessner/dev/foreman-worktrees/msg-queue`.
+
+### Isolation and fixtures
+
+- Scratch database: `foreman_msg_queue_preview`.
+- Environment: `/private/tmp/msg-queue/preview-env.sh`; seed: `/private/tmp/msg-queue/preview-seed.exs`.
+- Config directory: `/private/tmp/msg-queue/preview-config`, with `repos = []`. Discovery and agent config directories are also isolated under `/private/tmp/msg-queue`.
+- `FOREMAN_SESSION=try-it-fm-jsa.3`, `FOREMAN_ROLE=web`, `PREVIEW=1`. Queue workers and external writes are disabled; this preview is for the rendered copy, not another delivery proof.
+- Both `FOREMAN_PLANNING_TMUX_SOCKET` and `FOREMAN_EXTERNAL_TMUX_SOCKET` are `msg-queue-scratch`. Its `preview-anchor` pane runs only `sleep 86400`, PID **898**.
+- `claude` and `pi` both resolve first to `/private/tmp/msg-queue/preview-bin/` stubs, ahead of real clients. The stubs exit without running an agent. Erlang/Elixir add their own tool directories ahead of the launch PATH; neither supersedes these stubs.
+- Seven ended build sessions, answered cards, and queued-note outcomes were seeded. The coordinator is held in working state. These are synthetic fixtures, not claims that the preview sent anything.
+- `evidence/try-it-health.log` records the selected process environment, executable resolution and HTTP 200 for all seven session pages. `evidence/try-it-rows.log` records the isolated database name and persisted note states. Server log: `evidence/try-it-preview.log`.
+
+### Pages and expected text
+
+Paths below are relative to http://localhost:4817. `[time]` is the shared human timestamp and changes as the preview stays up.
+
+| State | Page | Expected note line |
+|---|---|---|
+| Waiting answered note | `/sessions/a3000000-0000-4000-8000-000000000001` | The note to Queue coordinator waits until its prompt is idle. **Do not send** is the cancellation control (`#session-note-withdraw`). |
+| `sent_started` answer | `/sessions/a3000000-0000-4000-8000-000000000002` | Sent to Queue coordinator [time], as a note with the question. |
+| `sent_not_started` | `/sessions/a3000000-0000-4000-8000-000000000003` | Sent to Queue coordinator [time], as a note with the question. Queue coordinator did not start to work on it. |
+| `not_entered` | `/sessions/a3000000-0000-4000-8000-000000000004` | The note to Queue coordinator was not sent: the text is in the prompt without Enter. |
+| `failed_while_typing` | `/sessions/a3000000-0000-4000-8000-000000000005` | The note to Queue coordinator may not have been sent: tmux stopped while the board typed it. |
+| `expired` (the cancelled/expired case) | `/sessions/a3000000-0000-4000-8000-000000000006` | The note to Queue coordinator was not sent. |
+| Sent relaunch | `/sessions/a3000000-0000-4000-8000-000000000007` | Sent Queue coordinator the relaunch note [time]. |
+
+The answer-note states also appear at **`/needs-you` → Recent outcomes**. Their selectors are `#recent-a3100000-0000-4000-8000-00000000000N-note`, with N = 1 through 6 matching the table. Relaunch-specific text is demonstrated on its ended-session page. The walkthrough opens Recent outcomes and checks the Not entered card there. It leaves the waiting note intact rather than clicking its cancellation button.
+
+### Copy changes — uncommitted
+
+HEAD remains the coordinator's `91aae8ae4c7c8d9f16b87ac5fd662674126d50b3`. Only two files differ:
+
+- `lib/foreman_web/components/note_line.ex`: `sent_not_started` now says the coordinator did not start. `not_entered` now explicitly says the text remains in the prompt without Enter, using the state rather than depending on a separate reason string. The unused reason formatter was removed.
+- `test/foreman_web/live/queued_note_live_test.exs`: two regressions exercise those states with no reason set.
+
+The first run failed both new assertions (7 tests, 2 failures); after the copy fix, all 7 passed. Logs: `evidence/try-it-red-copy.log`, `evidence/try-it-green-copy.log`. The final related LiveView gate ran queued-note, session and Needs you tests: **59 tests, zero failures**, in `evidence/try-it-final-tests.log`. Formatting and `git diff --check` pass. `mix precommit` still stops at the existing `operator_path: 1` repository-hygiene finding (`evidence/try-it-precommit.log`). No unrelated fix or commit was made.
+
+### Screenshots and visual review
+
+`verify ui` passed every state at **1440×900 and 820×1180, light and dark**, plus an extra **390×844** check in both themes: **42 clean page captures**. Each had a connected LiveView and no console, page, network or LiveView errors. No layout findings or contrast warnings were reported.
+
+All captures and result JSON files are copied under `evidence/try-it-ui/{viewport}-{theme}/`. I inspected every rendered note using the six native-resolution `*-note-review.png` sheets, plus full-page desktop/tablet/phone captures. The text and cancellation control remain readable, with no clipping or overlap. The expired wording does not falsely claim withdrawal. Review notes: `evidence/try-it-ui-review.md`.
+
+Foreman uses `phx:theme=light|dark` in localStorage. Verify's matrix uses ReportSystem's `ihs-*` themes, so these were individual runs with `--local-storage phx:theme=light` or `dark`, not a misleading `--matrix` run. Every result's `computed_theme` was checked. This is not a claim that the ReportSystem-specific coverage metadata passes.
+
+Reproduction pattern, substituting a table path and the required viewport/theme:
+
+```sh
+~/dev/work/tools/verify/bin/verify ui /sessions/a3000000-0000-4000-8000-000000000001 \
+  --base-url http://localhost:4817 --viewport 1440x900 \
+  --local-storage phx:theme=light \
+  --worktree /Users/ryanmessner/dev/foreman-worktrees/msg-queue \
+  --state 'Queued-note status samples, light' --expect '#session-note'
+```
+
+### Walkthrough and recording
+
+Walkthrough: `/Users/ryanmessner/dev/foreman/builds/fm-jsa.3/walkthrough.json` — valid, eight steps. It visits all seven session states, then the answered-card view. Fixtures are already present, so `seed` is empty.
+
+```sh
+node ~/.agents/skills/walkthrough/scripts/walkthrough.cjs record \
+  /Users/ryanmessner/dev/foreman/builds/fm-jsa.3/walkthrough.json \
+  --url http://localhost:4817 \
+  --out /Users/ryanmessner/dev/foreman/builds/fm-jsa.3/evidence/try-it
+```
+
+**Result: exit 0; all eight checks passed.** Log: `evidence/try-it-walkthrough-confirmed.log`. Final video: **`evidence/try-it/page@5b0c47bb24cefbcd53932aba9cc1964c.webm`**. The earlier successful run's inspected frames are `evidence/try-it/frame-08.png` and `frame-16.png`; the narration panel does not cover the note line.
+
+The first recording failed because Recent outcomes was clicked before the connected list loaded. The final walkthrough waits for `#inbox-empty` before opening it. The failed recording/log remain as diagnostics; use the final video named above.
+
+### Stop by PID
+
+The preview and its scratch anchor are intentionally still running. When finished:
+
+```sh
+kill 2248  # this preview's BEAM process; closes its endpoint and asset watchers
+kill 898   # only the scratch preview-anchor sleep; the scratch tmux server then exits
+```
+
+Verify PID ownership before killing if time has passed. No broad process matching or default tmux socket is needed. The scratch database and `/private/tmp/msg-queue` fixtures are left for inspection. No live-board database, live agent pane, commit, push, ticket change, or deployment was touched in this try-it pass.
