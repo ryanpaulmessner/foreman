@@ -27,6 +27,123 @@ defmodule ForemanWeb.NeedsYouLiveTest do
     %{request: request}
   end
 
+  for {reason, rule, copy} <- [
+        {"permission", "bash_permission", "manual waits at a permission dialog"},
+        {"input", "question", "manual asks a question in the terminal"}
+      ] do
+    test "a rule-made #{reason} card offers Focus terminal without an answer box", %{conn: conn} do
+      {:ok, row} =
+        Foreman.AgentSessions.create(%{
+          name: "manual",
+          kind: "build",
+          harness: "claude",
+          tmux_server: "default",
+          pane_id: "%22",
+          project: "sample",
+          ticket: "s-1"
+        })
+
+      Foreman.Repo.transaction(fn ->
+        Foreman.SessionWaiting.lock(row.project)
+
+        Foreman.SessionWaiting.observe_rule(
+          row,
+          Foreman.SessionStatusRules.match(
+            File.read!("test/fixtures/session_status/#{unquote(rule)}.txt")
+          ),
+          %{pid: "1234"}
+        )
+      end)
+
+      assert [card] = Foreman.AgentSessions.open_cards(row.id)
+      {:ok, view, _} = live(conn, "/needs-you?card=#{card.id}")
+      assert has_element?(view, "#request-#{card.id} h2", unquote(copy))
+      assert has_element?(view, "#open-#{card.id}", "Focus terminal")
+
+      assert has_element?(
+               view,
+               "#rule-dialog-#{card.id}.bb-term-body",
+               if(unquote(reason) == "permission",
+                 do: "printf status-capture > bash-demo.txt",
+                 else: "Which color do you want?"
+               )
+             )
+
+      refute has_element?(view, "#card-text-#{card.id}")
+      refute has_element?(view, "#card-ask-#{card.id}")
+      refute has_element?(view, "#card-wrong-question-#{card.id}")
+      assert has_element?(view, "#card-withdraw-#{card.id}:not([disabled])")
+      assert has_element?(view, "#card-footer-#{card.id} #snooze-menu-#{card.id}")
+      view |> element("#snooze-hour-#{card.id}") |> render_click()
+      assert Foreman.Snoozes.open("card", card.id)
+      refute has_element?(view, "#open-#{card.id}")
+      assert has_element?(view, "#snoozed-cards")
+      view |> element("#snooze-undo-#{card.id}") |> render_click()
+      assert has_element?(view, "#request-#{card.id}")
+      render_patch(view, "/needs-you?card=#{card.id}")
+      assert has_element?(view, "#open-#{card.id}")
+
+      assert has_element?(
+               view,
+               "#request-#{card.id}",
+               "Answer it in the terminal. The board does not type this answer."
+             )
+
+      refute has_element?(view, "#answer-#{card.id}")
+      refute has_element?(view, "#reply-text-#{card.id}")
+      refute has_element?(view, "#other-text-#{card.id}")
+
+      if unquote(reason) == "permission" do
+        changed =
+          File.read!("test/fixtures/session_status/bash_permission.txt")
+          |> String.replace("printf status-capture > bash-demo.txt", "ls -la /private/tmp")
+
+        Foreman.Repo.transaction(fn ->
+          Foreman.SessionWaiting.lock(row.project)
+
+          Foreman.SessionWaiting.observe_rule(row, Foreman.SessionStatusRules.match(changed), %{
+            pid: "1234"
+          })
+        end)
+
+        assert Enum.join(Requests.get(card.id).facts["dialog_lines"], "\n") =~
+                 "ls -la /private/tmp"
+
+        send(view.pid, {:notification, :foreman_events, %{"kind" => "requests_changed"}})
+        assert has_element?(view, "#rule-dialog-#{card.id}", "ls -la /private/tmp")
+        refute has_element?(view, "#rule-dialog-#{card.id}", "printf status-capture")
+      end
+
+      view |> element("#waiting-#{card.id}") |> render_submit(%{"action" => "withdraw"})
+      assert Requests.get(card.id).state == "withdrawn"
+    end
+  end
+
+  for source <- ["hook", "report"] do
+    test "a #{source} card keeps its note, Ask and Wrong question controls", %{conn: conn} do
+      {:ok, card} =
+        Requests.create({"sample", "s-1"}, "session_waiting", %{
+          "actor" => "claude",
+          "session" => "manual",
+          "facts" => %{"reason" => "permission", "tool_name" => "Bash"}
+        })
+
+      if unquote(source) == "report" do
+        card
+        |> Ecto.Changeset.change(facts: Map.put(card.facts, "source", "report"))
+        |> Foreman.Repo.update!()
+      end
+
+      {:ok, view, _} = live(conn, "/needs-you?card=#{card.id}")
+      assert has_element?(view, "#request-#{card.id} h2", "manual")
+      assert has_element?(view, "#request-#{card.id}", "Permission needed")
+      assert has_element?(view, "#open-#{card.id}", "Open session")
+      assert has_element?(view, "#card-text-#{card.id}")
+      assert has_element?(view, "#card-ask-#{card.id}")
+      assert has_element?(view, "#card-wrong-question-#{card.id}")
+    end
+  end
+
   test "an ended source shows its end time and the Focus icon off", %{
     conn: conn,
     request: request

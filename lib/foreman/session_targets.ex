@@ -13,7 +13,7 @@ defmodule Foreman.SessionTargets do
 
     format =
       "\#{pane_id}\t\#{window_id}\t\#{session_name}\t\#{window_name}\t\#{pane_active}\t\#{@build}\t\#{@foreman-session}" <>
-        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}"
+        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}\t\#{pane_pid}"
 
     case runner.("tmux", ["-N", "-L", socket, "list-panes", "-a", "-F", format],
            stderr_to_stdout: true
@@ -24,7 +24,7 @@ defmodule Foreman.SessionTargets do
               [pane, window, session, name, active, build, tag | activity] <- [
                 String.split(line, "\t")
               ],
-              length(activity) in [0, 4, 6],
+              length(activity) in [0, 4, 6, 7],
               do:
                 Map.merge(
                   %{
@@ -53,6 +53,9 @@ defmodule Foreman.SessionTargets do
   rescue
     ErlangError -> {:error, :tmux_unavailable}
   end
+
+  defp activity([activity, panes, history, cursor, title, command, pid]),
+    do: Map.put(activity([activity, panes, history, cursor, title, command]), :pid, pid)
 
   defp activity([activity, panes, history, cursor, title, command]),
     do: %{
