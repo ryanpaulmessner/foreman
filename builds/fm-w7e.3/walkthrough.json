@@ -1,0 +1,48 @@
+{
+  "intro": "Needs you now shows the dialog that a manually started Claude session is waiting on. Answer in the terminal, or snooze the card until later. These two real Claude sessions are paused at their dialogs in an isolated preview; this walkthrough does not answer either one.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "Open Needs you",
+      "changed": "Both terminal dialogs have a card.",
+      "do": ["goto /needs-you", "wait #request-d47d1acb-bca4-4943-89ae-7987fd91fd55", "wait #request-042167e9-e617-4693-a734-d78085057b87"],
+      "see": "Cards for Manual Claude and Design question.",
+      "check": "#pending-requests"
+    },
+    {
+      "say": "Read the Bash permission dialog",
+      "changed": "The card shows the command Claude wants to run, not the transcript.",
+      "do": ["goto /needs-you?card=d47d1acb-bca4-4943-89ae-7987fd91fd55", "wait #request-d47d1acb-bca4-4943-89ae-7987fd91fd55 h2:has-text('Manual Claude waits at a permission dialog')", "wait #rule-dialog-d47d1acb-bca4-4943-89ae-7987fd91fd55:has-text('printf rule-card-try-it > try-it.txt')", "wait #open-d47d1acb-bca4-4943-89ae-7987fd91fd55:has-text('Focus terminal')"],
+      "see": "The permission heading, Bash command, and Focus terminal button. Snooze and Withdraw sit beside it.",
+      "check": "#card-footer-d47d1acb-bca4-4943-89ae-7987fd91fd55 #snooze-menu-d47d1acb-bca4-4943-89ae-7987fd91fd55"
+    },
+    {
+      "say": "Snooze without answering",
+      "changed": "A snoozed rule card leaves the active list while Claude remains at the dialog.",
+      "do": ["click #snooze-menu-d47d1acb-bca4-4943-89ae-7987fd91fd55 summary", "click #snooze-hour-d47d1acb-bca4-4943-89ae-7987fd91fd55", "wait #snoozed-cards", "click #snoozed-cards summary"],
+      "see": "Manual Claude is in the Snoozed group, not a second active card.",
+      "check": "#snoozed-card-rows:has-text('Manual Claude')"
+    },
+    {
+      "say": "Wake the permission card",
+      "changed": "Wake restores the same card; it does not answer the terminal.",
+      "do": ["click #snoozed-card-rows button:has-text('Wake')", "goto /needs-you?card=d47d1acb-bca4-4943-89ae-7987fd91fd55", "wait #open-d47d1acb-bca4-4943-89ae-7987fd91fd55"],
+      "see": "The original permission card is back with the same command.",
+      "check": "#rule-dialog-d47d1acb-bca4-4943-89ae-7987fd91fd55:has-text('printf rule-card-try-it > try-it.txt')"
+    },
+    {
+      "say": "Read the question with options",
+      "changed": "Question cards show the question and options from the terminal.",
+      "do": ["goto /needs-you?card=042167e9-e617-4693-a734-d78085057b87", "wait #request-042167e9-e617-4693-a734-d78085057b87 h2:has-text('Design question asks a question in the terminal')", "wait #rule-dialog-042167e9-e617-4693-a734-d78085057b87:has-text('Which color do you want?')", "wait #rule-dialog-042167e9-e617-4693-a734-d78085057b87:has-text('Blue')", "wait #rule-dialog-042167e9-e617-4693-a734-d78085057b87:has-text('Green')"],
+      "see": "Blue and Green are terminal choices. The board has no answer box.",
+      "check": "#open-042167e9-e617-4693-a734-d78085057b87:has-text('Focus terminal')"
+    },
+    {
+      "say": "Check both sessions",
+      "changed": "Sessions agrees with the two open cards.",
+      "do": ["goto /sessions", "wait #tree-state-75f0a62d-4811-48df-b6cd-f9a2a8151c1f-label:has-text('Waiting on you')", "wait #tree-state-68af8e12-5714-4ee7-91bf-516084c01d1c-label:has-text('Waiting on you')", "click #__walkthrough_panel #collapse"],
+      "see": "Manual Claude and Design question both show Waiting on you.",
+      "check": "#session-tree"
+    }
+  ]
+}
