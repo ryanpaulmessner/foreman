@@ -72,6 +72,35 @@ defmodule Foreman.SessionLifecycleContextTest do
     end
   end
 
+  test "Stop records the state before ending, even when the caller has a stale row" do
+    row = register("b1", "%2", "pi")
+    {:ok, _, _} = AgentSessions.fire(row, :asked)
+    {:ok, ended, _} = AgentSessions.fire(row, :stop)
+
+    assert Map.get(ended, :end_reason) == "stopped"
+    assert Map.get(ended, :ended_from) == "waiting.question"
+    assert AgentSessions.get(row.id) == ended
+  end
+
+  for {events, previous} <- [
+        {[], "starting"},
+        {[:output_changed], "working"},
+        {[:output_changed, :quiet], "idle"},
+        {[:asked], "waiting.question"},
+        {[:permission_prompt], "waiting.permission"},
+        {[:usage_limit], "waiting.usage_limit"}
+      ] do
+    test "an exit preserves #{previous} across later missing-pane observations" do
+      row = register("b1", "%2", "pi")
+      for event <- unquote(events), do: AgentSessions.fire(row, event)
+      {:ok, ended, _} = AgentSessions.fire(row, :exited)
+      assert ended.end_reason == "exited"
+      assert ended.ended_from == unquote(previous)
+      assert {:ok, ^ended, []} = AgentSessions.fire(row, :pane_gone)
+      assert AgentSessions.get(row.id) == ended
+    end
+  end
+
   test "a writer creates the row in starting and broadcasts :sessions_changed" do
     row = register("b1", "%2", "pi")
     assert row.state == "starting"
@@ -157,6 +186,8 @@ defmodule Foreman.SessionLifecycleContextTest do
     assert row.state == "ended"
     assert row.ended_at
     assert row.state_at == row.ended_at
+    assert row.end_reason == "pane_gone"
+    assert row.ended_from == "starting"
   end
 
   test "claimed events outside the table are refused and change nothing" do
@@ -196,12 +227,32 @@ defmodule Foreman.SessionLifecycleContextTest do
     test "idle_timeout parks an epic coordinator", c do
       row = AgentSessions.sync_planning(%{c.planning | state: :parked}, event: :idle_timeout)
       assert row.state == "parked"
+      assert row.end_reason == "parked"
+      assert row.ended_from == "starting"
       assert row.ended_at
     end
 
     test "a window closed by hand ends the row while the planning row parks", c do
       row = AgentSessions.sync_planning(%{c.planning | state: :parked}, event: :window_gone)
       assert row.state == "ended"
+    end
+
+    test "the monitor records an agent exit from its tmux window", c do
+      {:ok, _, _} = AgentSessions.fire(c.row, :output_changed)
+
+      runner = fn "tmux", args, _ ->
+        if "list-windows" in args do
+          {"sample\ts-1\t@4\tended\t0\t#{c.planning.session_id}\t1\n", 0}
+        else
+          {"", 0}
+        end
+      end
+
+      assert :ok = Foreman.Sessions.reconcile(runner: runner)
+      ended = AgentSessions.get(c.row.id)
+      assert ended.state == "ended"
+      assert ended.end_reason == "exited"
+      assert ended.ended_from == "working"
     end
 
     test "exited ends the row; relaunch resumes the same row", c do
@@ -212,6 +263,8 @@ defmodule Foreman.SessionLifecycleContextTest do
       assert resumed.id == c.row.id
       assert resumed.state == "starting"
       refute resumed.ended_at
+      refute resumed.end_reason
+      refute resumed.ended_from
     end
 
     test "through Sessions: an idle-timeout park in tmux parks the row", c do

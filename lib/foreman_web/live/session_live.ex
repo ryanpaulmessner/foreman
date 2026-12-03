@@ -218,7 +218,7 @@ defmodule ForemanWeb.SessionLive do
       # Relaunch resumes first (R8), and what ended the session.
       route: if(dead? && cards != [], do: SessionResume.answer_route(List.first(cards))),
       coordinator: if(dead?, do: AgentSessions.coordinator(row)),
-      ended_by: if(dead?, do: ended_by(SessionCaptures.get(row.id))),
+      ended_by: if(dead?, do: legacy_end_reason(SessionCaptures.get(row.id))),
       # The latest note about this dead session saved for a busy coordinator (fm-9mm.23).
       note: if(dead?, do: List.first(Foreman.QueuedNotes.for_subject(row.id))),
       repos: Foreman.RuntimeState.repos(),
@@ -454,11 +454,16 @@ defmodule ForemanWeb.SessionLive do
       else: " and cannot resume."
   end
 
-  # What ended a dead session, from how its last output was saved.
-  defp ended_by(%{reason: "stop"}), do: "You pressed Stop."
-  defp ended_by(%{reason: "exit"}), do: "The agent exited."
-  defp ended_by(%{reason: "park"}), do: "It was parked."
-  defp ended_by(_), do: "The pane closed."
+  defp end_reason("stopped"), do: ". You pressed Stop."
+  defp end_reason("exited"), do: ". The agent exited."
+  defp end_reason("pane_gone"), do: ". The pane closed."
+  defp end_reason("restart"), do: ", when tmux restarted."
+  defp end_reason(_), do: "."
+
+  defp legacy_end_reason(%{reason: "stop"}), do: "You pressed Stop."
+  defp legacy_end_reason(%{reason: "exit"}), do: "The agent exited."
+  defp legacy_end_reason(%{reason: "park"}), do: "It was parked."
+  defp legacy_end_reason(_), do: "The pane closed."
 
   def terminate(_reason, socket), do: read(socket, :closed)
 
@@ -825,6 +830,10 @@ defmodule ForemanWeb.SessionLive do
                 </p>
               <% @row.ended_at && @card -> %>
                 <h2 class="font-semibold">Its question is still open.</h2>
+                <p :if={@row.end_reason} id="session-ended-reason">
+                  {if @row.state == "parked", do: "Parked", else: "Ended"}
+                  <.timestamp at={@row.ended_at} />{end_reason(@row.end_reason)}
+                </p>
                 <p>{@card.facts["question"]}</p>
                 <%= case @route do %>
                   <% {:note, coordinator} -> %>
@@ -843,10 +852,13 @@ defmodule ForemanWeb.SessionLive do
               <% @row.ended_at -> %>
                 <h2 class="font-semibold">
                   Ended
-                  <.timestamp at={@row.ended_at} />{if !@resumable && @row.kind == "build",
-                    do: " during round #{@round}"}.
+                  <.timestamp at={@row.ended_at} />{if is_nil(@row.end_reason) && !@resumable &&
+                                                         @row.kind == "build",
+                                                       do: " during round #{@round}"}{end_reason(
+                    @row.end_reason
+                  )}
                 </h2>
-                <p :if={@resumable}>{@ended_by}</p>
+                <p :if={@resumable && is_nil(@row.end_reason)}>{@ended_by}</p>
                 <p :if={!@resumable && @row.kind != "build"}>
                   The board has no conversation id for it.
                 </p>
