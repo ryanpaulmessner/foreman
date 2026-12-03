@@ -177,7 +177,9 @@ defmodule Foreman.AgentSessions do
             |> Ecto.Changeset.change(
               state: SessionLifecycle.dump(to),
               state_at: at,
-              ended_at: ended_at
+              ended_at: ended_at,
+              end_reason: if(live?, do: nil, else: SessionLifecycle.end_reason(event)),
+              ended_from: if(live?, do: nil, else: row.state)
             )
             |> Repo.update!()
 
