@@ -2,7 +2,7 @@
 id: fm-2a4.4
 title: "Show \"Done\" for sessions that finished and are not yet seen"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-2a4.3"]
