@@ -93,12 +93,26 @@ defmodule Foreman.CLI do
 
   def run(args, opts \\ []) do
     cond do
-      List.first(args) == "coordinator" -> Foreman.CoordinatorCLI.run(tl(args), opts)
-      List.first(args) == "session-hook" -> session_hook(tl(args), opts)
-      List.first(args) == "adopt" -> Foreman.AdoptCLI.run(tl(args), opts)
-      List.first(args) == "doc" -> Foreman.DocCLI.run(tl(args), opts)
-      Foreman.TicketCLI.command?(args, opts) -> Foreman.TicketCLI.run(args, opts)
-      true -> run_overlay(List.delete(args, "--overlay"), opts)
+      Enum.take(args, 2) == ["session", "explain"] ->
+        Foreman.SessionExplainCLI.run(Enum.drop(args, 2))
+
+      List.first(args) == "coordinator" ->
+        Foreman.CoordinatorCLI.run(tl(args), opts)
+
+      List.first(args) == "session-hook" ->
+        session_hook(tl(args), opts)
+
+      List.first(args) == "adopt" ->
+        Foreman.AdoptCLI.run(tl(args), opts)
+
+      List.first(args) == "doc" ->
+        Foreman.DocCLI.run(tl(args), opts)
+
+      Foreman.TicketCLI.command?(args, opts) ->
+        Foreman.TicketCLI.run(args, opts)
+
+      true ->
+        run_overlay(List.delete(args, "--overlay"), opts)
     end
   rescue
     _ -> warn(args, "foreman unavailable; agent may continue")

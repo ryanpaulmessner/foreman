@@ -2,6 +2,16 @@
 
 Spec: `docs/specs/session-status.md` · Drawn at: foreman `d39e9fb` · Legend: green = added, amber = changed, red = removed
 
+## Approved revision, 2026-12-03
+
+Decision 1 now uses the screen for working and idle in tmux. See
+[the spec change](session-status.md#change-on-2026-12-03). The diagrams below
+record the original design; replace their `✳` idle-title signal with a prompt
+box and their working-title signal with a working screen rule in tmux. Stored
+signal names also include `screen`. The lifecycle and nullable-column design
+are unchanged. Capture working and unconfirmed Claude panes on every tick;
+confirmed idle/waiting panes need a capture only when their mark changes.
+
 ## Data
 
 from: `priv/repo/migrations/20261103211112_create_agent_sessions.exs`, `20261104152616_add_lifecycle_to_agent_sessions.exs` and `lib/foreman/agent_session.ex`, at `d39e9fb`. Only the columns that matter here are shown.
@@ -23,7 +33,7 @@ erDiagram
     text report_state "+ column: last state the agent reported"
     bigint report_seq "+ column: counter of that report"
     timestamp report_at "+ column: time of that report"
-    text status_signal "+ column: report, title, rule or activity"
+    text status_signal "+ column: report, title, rule, screen or activity"
     text status_rule "+ column: id of the prompt rule that matched"
   }
   approval_requests {

@@ -109,6 +109,7 @@ defmodule Foreman.SessionTmux do
          "attach" => "tmux attach -t " <> quote_arg(project <> ":" <> wid)
        }}
     else
+      {:error, :tmux_unavailable} = error -> error
       _ -> {:error, :invalid_window}
     end
   end
@@ -515,7 +516,7 @@ defmodule Foreman.SessionTmux do
     with {:ok, windows} <- windows(opts) do
       case Enum.find(windows, &matches?(&1, session)) do
         nil -> {:ok, :window_gone}
-        w -> {:ok, %{window: w.window, state: w.state, activity: w.activity}}
+        w -> {:ok, Map.take(w, [:window, :state, :activity, :title, :command, :pane])}
       end
     end
   end
@@ -664,9 +665,12 @@ defmodule Foreman.SessionTmux do
     "exec \"$SHELL\" -ilc " <> quote_arg(command)
   end
 
-  defp windows(opts) do
+  defp windows(opts), do: Keyword.get_lazy(opts, :windows, fn -> list(opts) end)
+
+  @doc "One board-server window listing, reusable throughout a monitor tick."
+  def list(opts \\ []) do
     format =
-      ~S(#{session_name}\t#{window_name}\t#{window_id}\t#{@foreman-state}\t#{pane_dead}\t#{@foreman-session}\t#{window_activity})
+      ~S(#{session_name}\t#{window_name}\t#{window_id}\t#{@foreman-state}\t#{pane_dead}\t#{@foreman-session}\t#{window_activity}\t#{pane_title}\t#{pane_current_command}\t#{pane_id})
 
     format = String.replace(format, "\\t", "\t")
 
@@ -678,13 +682,16 @@ defmodule Foreman.SessionTmux do
               [project, ticket, window, state, dead, identity | activity] <- [
                 String.split(line, "\t")
               ],
-              length(activity) <= 1,
+              length(activity) in [0, 1, 4],
               do: %{
                 project: project,
                 ticket: ticket,
                 identity: identity,
                 window: window,
                 activity: List.first(activity),
+                title: Enum.at(activity, 1, ""),
+                command: Enum.at(activity, 2, ""),
+                pane: Enum.at(activity, 3),
                 state:
                   cond do
                     dead == "1" or state == "ended" -> :ended
@@ -693,7 +700,9 @@ defmodule Foreman.SessionTmux do
                   end
               }
 
-        {:ok, rows}
+        if length(rows) == length(String.split(output, "\n", trim: true)),
+          do: {:ok, rows},
+          else: {:error, :tmux_unavailable}
 
       {:error, {:tmux, output}} ->
         if String.contains?(output, [

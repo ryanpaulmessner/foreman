@@ -409,6 +409,7 @@ defmodule Foreman.AgentSessions do
 
     %{
       state: row.state,
+      status_signal: row.status_signal,
       kind: row.kind,
       open_cards: length(cards),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
@@ -450,13 +451,65 @@ defmodule Foreman.AgentSessions do
   (`Foreman.SessionTargets.list/1`); rows whose pane is not listed are left to
   `end_missing/2`.
   """
-  def observe_panes(rows, panes, opts \\ []) do
-    for row <- rows,
-        pane = listed(panes, row),
-        mark = pane_mark(pane),
-        do: observe_output(row.id, mark, opts)
+  def observe_panes(rows, panes, history, opts) do
+    Enum.reduce(rows, history, fn row, history ->
+      case listed(panes, row) do
+        nil ->
+          history
 
-    :ok
+        pane ->
+          if pane_mark(pane),
+            do: Foreman.SessionStatusObserver.observe(row, pane, history, opts),
+            else: history
+      end
+    end)
+  end
+
+  @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
+  def observe_status(observed, decision, events, activity, at) do
+    transaction(fn ->
+      case locked(observed.id) do
+        %AgentSession{ended_at: nil} = row
+        when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
+               row.report_seq == observed.report_seq and row.report_at == observed.report_at ->
+          state =
+            Enum.reduce(events, SessionLifecycle.load(row.state), fn event, state ->
+              {next, _effects} = SessionLifecycle.step(state, event, guard_data(row))
+              next
+            end)
+
+          stored = SessionLifecycle.dump(state)
+
+          attrs = %{
+            state: stored,
+            status_signal: to_string(decision.signal),
+            status_rule: decision.rule_id
+          }
+
+          if Enum.any?(attrs, fn {key, value} -> Map.fetch!(row, key) != value end) do
+            attrs = Map.merge(attrs, %{output_mark: activity.mark, output_at: activity.at})
+
+            attrs =
+              if stored != row.state,
+                do:
+                  Map.put(
+                    attrs,
+                    :state_at,
+                    if(decision.signal == :activity and state == :idle, do: activity.at, else: at)
+                  ),
+                else: attrs
+
+            updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
+            changed(updated)
+            {:ok, updated}
+          else
+            {:ok, row}
+          end
+
+        _ ->
+          {:ok, nil}
+      end
+    end)
   end
 
   defp listed(panes, %{pane_id: pane}) when is_binary(pane),
@@ -825,8 +878,7 @@ defmodule Foreman.AgentSessions do
         where:
           is_nil(s.ended_at) and
             (s.tmux_server == "default" or
-               (s.tmux_server in ^same_servers("default") and s.kind == "build")),
-        select: %{id: s.id, name: s.name, pane_id: s.pane_id, last_seen_at: s.last_seen_at}
+               (s.tmux_server in ^same_servers("default") and s.kind == "build"))
     )
   end
 
