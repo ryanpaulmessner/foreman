@@ -73,6 +73,15 @@ defmodule ForemanWeb.NeedsYouLiveTest do
       refute has_element?(view, "#card-ask-#{card.id}")
       refute has_element?(view, "#card-wrong-question-#{card.id}")
       assert has_element?(view, "#card-withdraw-#{card.id}:not([disabled])")
+      assert has_element?(view, "#card-footer-#{card.id} #snooze-menu-#{card.id}")
+      view |> element("#snooze-hour-#{card.id}") |> render_click()
+      assert Foreman.Snoozes.open("card", card.id)
+      refute has_element?(view, "#open-#{card.id}")
+      assert has_element?(view, "#snoozed-cards")
+      view |> element("#snooze-undo-#{card.id}") |> render_click()
+      assert has_element?(view, "#request-#{card.id}")
+      render_patch(view, "/needs-you?card=#{card.id}")
+      assert has_element?(view, "#open-#{card.id}")
 
       assert has_element?(
                view,

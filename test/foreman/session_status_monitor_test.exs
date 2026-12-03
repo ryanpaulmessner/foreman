@@ -110,6 +110,54 @@ defmodule Foreman.SessionStatusMonitorTest do
     end
   end
 
+  for fixture <- ["bash_permission", "question"] do
+    test "a snoozed #{fixture} card stays unique and ends silently after two absent reads" do
+      Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+      row = session("manual", %{project: "sample", ticket: "s-1"})
+      screen = File.read!("test/fixtures/session_status/#{unquote(fixture)}.txt")
+      history = tick(%{}, "✳ Example", "1", screen: screen)
+      assert [card] = AgentSessions.open_cards(row.id)
+      until = DateTime.add(@now, 3600)
+      assert {:ok, snooze} = Foreman.Snoozes.put("card", card.id, until, now: @now)
+      assert Foreman.Requests.pending_visible() == []
+      history = tick(history, "✳ Example", "2", screen: screen)
+      assert [same] = AgentSessions.open_cards(row.id)
+      assert same.id == card.id
+      assert Foreman.Repo.aggregate(Foreman.Requests.Request, :count) == 1
+      history = tick(history, "✳ Example", "3")
+      assert Foreman.Requests.get(card.id).state == "pending"
+      assert Foreman.Snoozes.open("card", card.id).id == snooze.id
+      tick(history, "✳ Example", "3")
+      assert Foreman.Requests.get(card.id).state == "superseded"
+      assert AgentSessions.open_cards(row.id) == []
+
+      assert %{state: "ended", woke_at: nil, os_notified_at: nil} =
+               Foreman.Repo.get!(Foreman.SnoozeRecord, snooze.id)
+
+      Foreman.Snoozes.reconcile(now: until)
+      assert Foreman.Snoozes.latest_wakes([card.id]) == %{}
+      refute Foreman.Snoozes.claim_os_notification(snooze.id)
+      assert Foreman.Requests.pending_visible() == []
+    end
+  end
+
+  test "a snoozed rule card returns when its time arrives if the dialog remains" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    row = session("manual", %{project: "sample", ticket: "s-1"})
+    screen = File.read!("test/fixtures/session_status/bash_permission.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
+    assert [card] = AgentSessions.open_cards(row.id)
+    until = DateTime.add(@now, 3600)
+    assert {:ok, _} = Foreman.Snoozes.put("card", card.id, until, now: @now)
+    Foreman.Snoozes.reconcile(now: DateTime.add(until, -1))
+    assert Foreman.Requests.pending_visible() == []
+    tick(history, "✳ Example", "2", screen: screen)
+    Foreman.Snoozes.reconcile(now: until)
+    assert [visible] = Foreman.Requests.pending_visible()
+    assert visible.id == card.id
+    assert Foreman.Repo.aggregate(Foreman.Requests.Request, :count) == 1
+  end
+
   test "a rule card stores only its dialog and refreshes a changed command" do
     Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
     row = session("manual", %{project: "sample", ticket: "s-1"})

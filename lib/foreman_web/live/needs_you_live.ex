@@ -1021,7 +1021,12 @@ defmodule ForemanWeb.NeedsYouLive do
       close={if(@prefix == "", do: "close-card")}
       error={Map.get(@item, :error)}
     >
-      <:actions :if={@prefix == ""}><ForemanWeb.SnoozeUI.menu id={@item.id} /></:actions>
+      <:actions :if={@prefix == ""}>
+        <ForemanWeb.SnoozeUI.menu
+          id={@item.id}
+          placement={if(@item.request.facts["source"] == "rule", do: :top, else: :bottom)}
+        />
+      </:actions>
     </ForemanWeb.OpenCard.card>
     """
   end

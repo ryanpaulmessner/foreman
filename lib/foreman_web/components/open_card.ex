@@ -68,7 +68,9 @@ defmodule ForemanWeb.OpenCard do
             <span class="bb-qhead-time">
               <ForemanWeb.TicketDetail.timestamp at={@request.inserted_at} />
             </span>
-            {render_slot(@actions)}
+            <%= if @request.facts["source"] != "rule" do %>
+              {render_slot(@actions)}
+            <% end %>
             <button
               :if={@close}
               id={@prefix <> "card-close-" <> @request.id}
@@ -437,6 +439,9 @@ defmodule ForemanWeb.OpenCard do
           <.icon name="hero-arrow-top-right-on-square" class="size-4" />
           {if @request.facts["source"] == "rule", do: "Focus terminal", else: "Open session"}
         </Button.button>
+        <%= if @request.facts["source"] == "rule" do %>
+          {render_slot(@actions)}
+        <% end %>
         <Button.button
           :if={@limit?}
           id={@prefix <> "continue-" <> @request.id}
