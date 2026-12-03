@@ -5,9 +5,9 @@ defmodule Foreman.CLITransport do
     {event, body} = classify(http(request, opts))
 
     {event, body} =
-      if event == :unavailable and
+      if event in [:not_sent, :timed_out] and
            (request["transient"] == true or request["action"] in ["show", "ls", "wait"]),
-         do: {:refused, %{"warning" => "foreman unavailable; read was not queued"}},
+         do: {:not_queued, %{}},
          else: {event, body}
 
     advance(:sending, event, body, request, opts)
@@ -38,30 +38,63 @@ defmodule Foreman.CLITransport do
          %{"warning" => "foreman refused command: #{error(body)}", "error" => error(body)}
        )}
 
-  defp classify(_), do: {:unavailable, %{}}
+  defp classify({:error, :not_sent}), do: {:not_sent, %{}}
+
+  defp classify({:error, %Req.TransportError{reason: reason}})
+       when reason in [:econnrefused, :nxdomain, :enetunreach, :ehostunreach],
+       do: {:not_sent, %{}}
+
+  # A timeout or closed connection does not prove that no bytes were sent.
+  defp classify(_), do: {:timed_out, %{}}
 
   defp advance(state, event, body, request, opts) do
     {next, [effect]} = Foreman.DeliveryMachine.step(state, event, %{})
 
     case effect do
-      {:reply, :conflict} ->
-        {3, body}
-
-      {:reply, kind} when kind in [:ok, :warning] ->
-        {0, body}
-
-      {:reply, kind} when kind in [:spooled, :lost] ->
-        warning =
-          if kind == :spooled,
-            do: "foreman unavailable; event spooled for replay",
-            else: "foreman and spool unavailable; event not saved; agent may continue"
-
-        {0, %{"warning" => warning, "request_id" => request["request_id"]}}
+      {:reply, kind} ->
+        {if(kind == :out_of_order, do: 3, else: 0), result(kind, body, request)}
 
       {:persist, :request} ->
-        result = if spool(request, opts) == :ok, do: :saved, else: :failed
+        persist = Keyword.get(opts, :spool, &spool(&1, opts))
+        result = if persist.(request) == :ok, do: :saved, else: :failed
         advance(next, result, %{}, request, opts)
     end
+  end
+
+  defp result(:saved, body, %{"action" => action}) when action in ["show", "ls", "wait"],
+    do: body
+
+  defp result(:saved, body, _request), do: Map.put(body, "kind", "saved")
+
+  defp result(kind, body, request) do
+    message =
+      case kind do
+        :queued -> "foreman unavailable; event spooled for replay"
+        :not_saved -> "foreman and spool unavailable; event not saved; agent may continue"
+        :unknown -> "command sent; no answer received; the board may have saved it"
+        :unavailable -> "foreman unavailable; command was not queued"
+        :refused -> Enum.join(Enum.reject([body["warning"], body["message"]], &is_nil/1), "; ")
+        :out_of_order -> "command out of order; current stage: #{body["stage"]}"
+      end
+
+    hint =
+      case kind do
+        kind when kind in [:queued, :unknown] -> "foreman wait #{request["request_id"]}"
+        :out_of_order -> body["next_command"] || "foreman show #{request["id"]} --overlay --json"
+        _ -> body["next_command"] || "foreman help"
+      end
+
+    body =
+      Map.merge(body, %{
+        "kind" => to_string(kind),
+        "message" => message,
+        "warning" => message,
+        "hint" => hint
+      })
+
+    if request["action"] in ["show", "ls", "wait"],
+      do: body,
+      else: Map.put(body, "request_id", request["request_id"])
   end
 
   defp http(request, opts) do
@@ -85,12 +118,12 @@ defmodule Foreman.CLITransport do
         ] ++ Keyword.get(opts, :req_options, [])
       )
     else
-      _ -> {:error, :unavailable}
+      _ -> {:error, :not_sent}
     end
   rescue
-    _ -> {:error, :unavailable}
+    _ -> {:error, :timed_out}
   catch
-    :exit, _ -> {:error, :unavailable}
+    :exit, _ -> {:error, :timed_out}
   end
 
   defp spool(request, opts) do
