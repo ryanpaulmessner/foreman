@@ -106,7 +106,7 @@ parents: 36
 dependencies: blocks=41, parent-child=36, discovered-from=1, related=0
 labels: 0
 comments: 2
-foreman check: valid, errors=[]
+# result of foreman check: valid, errors=[]
 adopt rerun: changes=[]; AGENTS, hooks, ticket files and config hashes unchanged
 provenance sections: 0 across all 40 files
 fm-zgd.3.md: 1827 bytes

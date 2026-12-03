@@ -93,17 +93,43 @@ defmodule Foreman.CLI do
 
   def run(args, opts \\ []) do
     cond do
-      List.first(args) == "coordinator" -> Foreman.CoordinatorCLI.run(tl(args), opts)
-      List.first(args) == "session-hook" -> session_hook(tl(args), opts)
-      List.first(args) == "adopt" -> Foreman.AdoptCLI.run(tl(args), opts)
-      List.first(args) == "doc" -> Foreman.DocCLI.run(tl(args), opts)
-      Foreman.TicketCLI.command?(args, opts) -> Foreman.TicketCLI.run(args, opts)
-      true -> run_overlay(List.delete(args, "--overlay"), opts)
+      "--help" in Enum.take_while(args, &(&1 != "--")) ->
+        Foreman.CLIHelp.run(help_command(args))
+
+      List.first(args) == "help" ->
+        Foreman.CLIHelp.run(tl(args))
+
+      List.first(args) == "coordinator" ->
+        Foreman.CoordinatorCLI.run(tl(args), opts)
+
+      List.first(args) == "session-hook" ->
+        session_hook(tl(args), opts)
+
+      List.first(args) == "adopt" ->
+        Foreman.AdoptCLI.run(tl(args), opts)
+
+      List.first(args) == "doc" ->
+        Foreman.DocCLI.run(tl(args), opts)
+
+      Foreman.TicketCLI.command?(args, opts) ->
+        Foreman.TicketCLI.run(args, opts)
+
+      true ->
+        run_overlay(List.delete(args, "--overlay"), opts)
     end
   rescue
     _ -> warn(args, "foreman unavailable; agent may continue")
   catch
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
+  end
+
+  defp help_command(args) do
+    args = List.delete(args, "--help")
+
+    Foreman.CLIHelp.commands()
+    |> Enum.map(fn {name, _, _, _} -> String.split(name) end)
+    |> Enum.filter(&(Enum.take(args, length(&1)) == &1))
+    |> Enum.max_by(&length/1, fn -> Enum.take(args, 1) end)
   end
 
   defp session_hook([event, id | args], opts) do
