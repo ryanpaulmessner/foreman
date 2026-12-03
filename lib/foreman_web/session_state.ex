@@ -55,7 +55,21 @@ defmodule ForemanWeb.SessionState do
         |> second(since("ended ", facts[:ended_at] || facts[:state_at], now))
     end
     |> detail_line(facts, now)
+    |> snooze_line(facts)
   end
+
+  defp snooze_line(%{label: "Waiting on you"} = view, %{snoozed_until: %DateTime{} = at} = facts) do
+    %{
+      view
+      | variant: "soft",
+        second:
+          "snoozed until " <>
+            ForemanWeb.SnoozeUI.clock(at, Map.get(facts, :timezone, "America/Chicago")),
+        at: at
+    }
+  end
+
+  defp snooze_line(view, _), do: view
 
   defp detail_line(view, %{round: round} = facts, now) do
     coordinator = facts[:coordinator] || "The coordinator"

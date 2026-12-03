@@ -38,6 +38,8 @@ defmodule ForemanWeb.OpenCard do
   attr :close, :string, default: nil, doc: "the Close card event; no button when nil"
   attr :error, :map, default: nil, doc: "the error line of a failed action (ForemanWeb.CardLines)"
 
+  slot :actions
+
   def card(assigns) do
     request = assigns.request
 
@@ -66,6 +68,7 @@ defmodule ForemanWeb.OpenCard do
             <span class="bb-qhead-time">
               <ForemanWeb.TicketDetail.timestamp at={@request.inserted_at} />
             </span>
+            {render_slot(@actions)}
             <button
               :if={@close}
               id={@prefix <> "card-close-" <> @request.id}

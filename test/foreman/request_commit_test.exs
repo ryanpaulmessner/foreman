@@ -18,6 +18,11 @@ defmodule Foreman.RequestCommitTest do
           [repo]
         )
 
+        Repo.query!(
+          "DELETE FROM snoozes WHERE subject_type='card' AND subject_id IN (SELECT id FROM approval_requests WHERE repo_key=$1)",
+          [repo]
+        )
+
         for table <- ~w(approval_requests agent_notes sessions stage_events tickets),
             do: Repo.query!("DELETE FROM #{table} WHERE repo_key=$1", [repo])
       end)
@@ -28,6 +33,65 @@ defmodule Foreman.RequestCommitTest do
     end)
 
     %{key: key}
+  end
+
+  test "independent snooze connections keep one open row", %{key: key} do
+    request = snooze_request(key)
+    until = DateTime.add(DateTime.utc_now(), 3600)
+    results = race(for _ <- 1..2, do: fn -> Foreman.Snoozes.put("card", request.id, until) end)
+    assert Enum.all?(results, &match?({:ok, _}, &1))
+    assert results |> Enum.map(fn {:ok, row} -> row.id end) |> Enum.uniq() |> length() == 1
+  end
+
+  test "independent Wake connections record only one wake", %{key: key} do
+    request = snooze_request(key)
+
+    unboxed(fn ->
+      Foreman.Snoozes.put("card", request.id, DateTime.add(DateTime.utc_now(), 3600))
+    end)
+
+    results = race(for _ <- 1..2, do: fn -> Foreman.Snoozes.wake("card", request.id) end)
+    assert Enum.count(results, &match?({:ok, %{state: "woke"}}, &1)) == 1
+    assert Enum.count(results, &(&1 == {:ok, nil})) == 1
+  end
+
+  test "independent notification connections claim a wake once", %{key: key} do
+    request = snooze_request(key)
+
+    {:ok, wake} =
+      unboxed(fn ->
+        Foreman.Snoozes.put("card", request.id, DateTime.add(DateTime.utc_now(), 3600))
+        Foreman.Snoozes.wake("card", request.id)
+      end)
+
+    results = race(for _ <- 1..2, do: fn -> Foreman.Snoozes.claim_os_notification(wake.id) end)
+    assert Enum.sort(results) == [false, true]
+  end
+
+  test "snooze racing closure never leaves a closed card snoozed", %{key: key} do
+    request = snooze_request(key)
+
+    race([
+      fn -> Foreman.Snoozes.put("card", request.id, DateTime.add(DateTime.utc_now(), 3600)) end,
+      fn -> Requests.resolve(request.id, :answer, %{"answer" => "Yes"}) end
+    ])
+
+    unboxed(fn ->
+      assert Requests.get(request.id).state == "answered"
+      assert Foreman.Snoozes.open("card", request.id) == nil
+      assert Foreman.Snoozes.latest_wakes([request.id]) == %{}
+    end)
+  end
+
+  defp snooze_request(key) do
+    {:ok, request} =
+      unboxed(fn ->
+        Requests.ask(key, "decision", %{
+          "facts" => Foreman.DecisionFacts.valid(%{"question" => "Ready?"})
+        })
+      end)
+
+    request
   end
 
   test "concurrent answer and decline commit exactly one outcome", %{key: key} do

@@ -30,6 +30,8 @@ defmodule ForemanWeb.NeedsYouLive do
       |> assign(panel: Foreman.CardPanel.__fsm__(:initial), panel_doc: nil, card_repos: [])
       |> stream_configure(:pending, dom_id: & &1.dom)
       |> stream(:pending, [])
+      |> assign(snoozed_count: 0)
+      |> stream(:snoozed_cards, [])
 
     # The list loads once the page is connected; until then it shows the loading state.
     if connected?(socket) do
@@ -92,6 +94,55 @@ defmodule ForemanWeb.NeedsYouLive do
       _ ->
         {:missing, %{repo: repo_key, path: path}}
     end
+  end
+
+  defp snooze(id, until, now) do
+    Foreman.Snoozes.put("card", id, until, now: now)
+  rescue
+    e ->
+      if Foreman.Repo.unavailable?(e), do: {:error, :database}, else: reraise(e, __STACKTRACE__)
+  end
+
+  def handle_event("snooze-card", %{"id" => id, "preset" => preset}, socket) do
+    now = DateTime.utc_now()
+
+    choice =
+      Enum.find(Foreman.Snoozes.choices(now, ForemanWeb.SnoozeUI.timezone()), &(&1.key == preset))
+
+    result =
+      if choice && socket.assigns.list.open == id,
+        do: snooze(id, choice.until, now),
+        else: {:error, :invalid}
+
+    socket =
+      case result do
+        {:ok, snooze} ->
+          line = %{id: id, snooze: snooze.id, until: snooze.until, at: now}
+          load(socket, snoozed: {id, line})
+
+        {:error, _} ->
+          change(socket, &CardList.resolve_failed(&1, id, %{id: id, snooze: true}))
+      end
+
+    {:noreply, patch_url(socket)}
+  end
+
+  def handle_event("undo-snooze", %{"id" => id}, socket) do
+    case socket.assigns.list.lines[id] do
+      {:result, %{snooze: snooze, until: until, at: at}} ->
+        if DateTime.diff(DateTime.utc_now(), at, :millisecond) < @line_ms,
+          do: Foreman.Snoozes.wake("card", id, :wake, expected: {snooze, until})
+
+      _ ->
+        :ok
+    end
+
+    {:noreply, socket |> change(&CardList.dismiss_line(&1, id)) |> load() |> patch_url()}
+  end
+
+  def handle_event("wake-card", %{"id" => id}, socket) do
+    Foreman.Snoozes.wake("card", id)
+    {:noreply, socket |> change(&CardList.dismiss_line(&1, id)) |> load() |> patch_url()}
   end
 
   def handle_event("resolve", params, socket) do
@@ -334,6 +385,15 @@ defmodule ForemanWeb.NeedsYouLive do
 
   def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, poll(socket)}
 
+  def handle_info({:line_expired, id, generation}, socket) do
+    socket =
+      if socket.assigns.list.lines[id] == generation,
+        do: change(socket, &CardList.line_expired(&1, id)),
+        else: socket
+
+    {:noreply, socket}
+  end
+
   def handle_info({:line_expired, id}, socket),
     do: {:noreply, change(socket, &CardList.line_expired(&1, id))}
 
@@ -456,6 +516,10 @@ defmodule ForemanWeb.NeedsYouLive do
       {:ok, pending, versions} ->
         ids = Enum.map(pending, & &1.id)
         footers = socket.assigns.card_footers
+        open_id = socket.assigns.list.open
+
+        external_snooze =
+          if open_id && open_id not in ids, do: Foreman.Snoozes.open("card", open_id)
 
         closed = fn id ->
           CardLines.closed_info(id, Requests.get(id), CardFooter.get(footers, id).text)
@@ -468,16 +532,37 @@ defmodule ForemanWeb.NeedsYouLive do
           )
 
         socket =
-          case opts[:resolved] do
-            {id, line} -> change(socket, &CardList.resolved(&1, id, ids, line))
-            nil -> change(socket, &CardList.loaded(&1, ids, want: opts[:want], closed: closed))
+          cond do
+            opts[:snoozed] ->
+              {id, line} = opts[:snoozed]
+              change(socket, &CardList.snoozed(&1, id, ids, line))
+
+            opts[:resolved] ->
+              {id, line} = opts[:resolved]
+              change(socket, &CardList.resolved(&1, id, ids, line))
+
+            external_snooze ->
+              line = %{
+                id: open_id,
+                snooze: external_snooze.id,
+                until: external_snooze.until,
+                at: DateTime.utc_now()
+              }
+
+              change(socket, &CardList.snoozed(&1, open_id, ids, line))
+
+            true ->
+              change(socket, &CardList.loaded(&1, ids, want: opts[:want], closed: closed))
           end
 
+        snoozed = Foreman.Snoozes.cards()
         recent = Requests.recent()
 
         socket
         |> notes_changed()
-        |> CardItems.prune(@cards, MapSet.new(ids))
+        |> CardItems.prune(@cards, MapSet.new(ids ++ Enum.map(snoozed, & &1.id)))
+        |> assign(:snoozed_count, length(snoozed))
+        |> stream(:snoozed_cards, snoozed, reset: true)
         |> sync()
         |> ForemanWeb.RequestCount.refresh()
         |> assign(:recent_notes, Foreman.QueuedNotes.for_requests(Enum.map(recent, & &1.id)))
@@ -501,7 +586,7 @@ defmodule ForemanWeb.NeedsYouLive do
   end
 
   defp read_pending do
-    pending = Requests.pending()
+    pending = Requests.pending_visible()
     messages = Foreman.CardMessages.versions(Enum.map(pending, & &1.id))
 
     versions =
@@ -531,7 +616,14 @@ defmodule ForemanWeb.NeedsYouLive do
 
       {:expire, id}, socket ->
         timer = Application.get_env(:foreman, :card_line_timer, &Process.send_after/3)
-        timer.(self(), {:line_expired, id}, @line_ms)
+
+        message =
+          case list.lines[id] do
+            {:result, %{snooze: _}} = generation -> {:line_expired, id, generation}
+            _ -> {:line_expired, id}
+          end
+
+        timer.(self(), message, @line_ms)
         socket
     end)
     |> sync()
@@ -708,9 +800,50 @@ defmodule ForemanWeb.NeedsYouLive do
             id="inbox-empty"
             class="max-w-3xl rounded-xl border border-dashed border-base p-10 text-center text-sm text-foreground-softer"
           >
-            <b class="font-semibold text-foreground">Nothing waits on you.</b>
-            New questions and approvals from sessions show here.
+            <%= if @snoozed_count > 0 do %>
+              Nothing needs you now. {@snoozed_count} snoozed.
+            <% else %>
+              <b class="font-semibold text-foreground">Nothing waits on you.</b>
+              New questions and approvals from sessions show here.
+            <% end %>
           </div>
+          <details
+            :if={@snoozed_count > 0}
+            id="snoozed-cards"
+            class="max-w-3xl rounded-xl border border-base"
+            phx-mounted={JS.ignore_attributes("open")}
+          >
+            <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-foreground-softer">
+              Snoozed {@snoozed_count}
+            </summary>
+            <div
+              id="snoozed-card-rows"
+              phx-update="stream"
+              class="divide-y divide-base border-t border-base"
+            >
+              <div
+                :for={{id, item} <- @streams.snoozed_cards}
+                id={id}
+                class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+              >
+                <span class="min-w-0 flex-1 break-words">
+                  {item.request.facts["question"] || Foreman.RequestHeader.title(item.request)}
+                </span>
+                <span class="text-xs text-foreground-softer">
+                  until <ForemanWeb.SnoozeUI.time at={item.snooze.until} />
+                </span>
+                <button
+                  id={"wake-" <> item.id}
+                  type="button"
+                  class="bb-tbtn"
+                  phx-click="wake-card"
+                  phx-value-id={item.id}
+                >
+                  Wake
+                </button>
+              </div>
+            </div>
+          </details>
           <section
             :if={@merge_count > 0}
             id="merge-list-section"
@@ -885,7 +1018,9 @@ defmodule ForemanWeb.NeedsYouLive do
       repos={@repos}
       close={if(@prefix == "", do: "close-card")}
       error={Map.get(@item, :error)}
-    />
+    >
+      <:actions :if={@prefix == ""}><ForemanWeb.SnoozeUI.menu id={@item.id} /></:actions>
+    </ForemanWeb.OpenCard.card>
     """
   end
 end

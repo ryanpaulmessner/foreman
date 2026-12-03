@@ -385,7 +385,13 @@ defmodule ForemanWeb.SessionsLive do
         }
       end)
 
-    tree = SessionTree.build(entries, show_ended: socket.assigns.ended == :expanded)
+    visible_card_ids = MapSet.new(Foreman.Requests.pending_visible(), & &1.id)
+
+    tree =
+      SessionTree.build(entries,
+        show_ended: socket.assigns.ended == :expanded,
+        visible_card_ids: visible_card_ids
+      )
 
     rows =
       Enum.map(tree.rows, fn item ->

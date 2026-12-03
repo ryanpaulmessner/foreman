@@ -183,6 +183,23 @@ defmodule ForemanWeb.CardLines do
   The result line of a card, in its place in the list. A line whose note waits for a
   busy coordinator offers Do not send and an X, and changes when the note is sent.
   """
+  def result_line(%{line: %{snooze: _}} = assigns) do
+    ~H"""
+    <StatusLine.status_line id={"card-result-" <> @line.id} kind={:success}>
+      <span>Snoozed until <ForemanWeb.SnoozeUI.time at={@line.until} />.</span>
+      <button
+        id={"snooze-undo-" <> @line.id}
+        type="button"
+        phx-click="undo-snooze"
+        phx-value-id={@line.id}
+        class="bb-tbtn"
+      >
+        Undo
+      </button>
+    </StatusLine.status_line>
+    """
+  end
+
   def result_line(%{line: %{note: note}} = assigns) when not is_nil(note) do
     assigns = assign(assigns, note: note, waiting: NoteLine.waiting?(note))
 
@@ -243,6 +260,14 @@ defmodule ForemanWeb.CardLines do
   attr :event, :string, default: "retry-card"
 
   @doc "The error line of a failed action, at the top of the card's footer strip."
+  def error_line(%{error: %{snooze: true}} = assigns) do
+    ~H"""
+    <StatusLine.status_line id={"card-error-" <> @error.id} kind={:error}>
+      Not snoozed. Try again.
+    </StatusLine.status_line>
+    """
+  end
+
   def error_line(assigns) do
     ~H"""
     <StatusLine.status_line

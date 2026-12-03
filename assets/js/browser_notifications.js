@@ -4,7 +4,7 @@ const kindLabels = {decision: "Decision", push: "Push", open_pr: "Open PR", merg
 
 // Web Locks serializes all same-origin tabs, including background tabs. A durable
 // ledger survives navigation/reconnect and avoids heartbeat/election expiry races.
-async function deliver(requests) {
+export async function deliver(requests) {
   if (!navigator.locks || typeof Notification === "undefined") return
   await navigator.locks.request(ledgerKey, () => {
     const stored = localStorage.getItem(ledgerKey)
@@ -19,7 +19,7 @@ async function deliver(requests) {
       if (stored && Notification.permission === "granted") {
         let notification
         try {
-          notification = new Notification(`${kindLabels[request.kind] || request.kind} · ${request.ticket}`, {
+          notification = new Notification(request.title || `${kindLabels[request.kind] || request.kind} · ${request.ticket}`, {
             tag: `foreman-request-${request.id}`
           })
         } catch (error) {
