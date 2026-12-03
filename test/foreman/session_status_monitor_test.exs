@@ -452,6 +452,29 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert AgentSessions.get(row.id).status_signal == "screen"
   end
 
+  test "unchanged screen rereads do not make a newer agent report stale" do
+    row = session()
+    screen = File.read!("test/fixtures/session_status/working_spinner.txt")
+    history = tick(%{}, "⠋ Example", "1", screen: screen)
+    {:ok, row, _} = AgentSessions.fire(AgentSessions.get(row.id), :quiet)
+
+    row
+    |> Ecto.Changeset.change(
+      report_state: "idle",
+      report_seq: 1,
+      report_at: DateTime.add(@now, 1),
+      status_signal: "report"
+    )
+    |> Repo.update!()
+
+    Enum.reduce([3, 6, 9], history, fn seconds, history ->
+      history = tick(history, "⠋ Example", "1", screen: screen, now: DateTime.add(@now, seconds))
+      assert AgentSessions.get(row.id).state == "idle"
+      assert AgentSessions.get(row.id).status_signal == "report"
+      history
+    end)
+  end
+
   test "board sessions share one window listing and use screen status" do
     for n <- 1..2 do
       id = Ecto.UUID.generate()

@@ -37,9 +37,9 @@ defmodule Foreman.SessionStatusObserver do
            do: nil,
            else: report
 
-      screen_at =
+      screen_changed_at =
         if previous[:screen] == screen,
-          do: Map.get(previous, :screen_at, activity.at),
+          do: Map.get(previous, :screen_changed_at, activity.at),
           else: now
 
       candidate =
@@ -47,11 +47,11 @@ defmodule Foreman.SessionStatusObserver do
           Map.merge(input, %{
             screen: screen,
             report: report,
-            screen_changed_at: seconds(screen_at)
+            screen_changed_at: seconds(screen_changed_at)
           })
         )
 
-      current = Map.merge(previous, %{activity: activity, screen_at: screen_at})
+      current = Map.merge(previous, %{activity: activity, screen_changed_at: screen_changed_at})
 
       current =
         Map.merge(current, %{capture_key: screen_mark, screen: screen, screen_at: read_at})
