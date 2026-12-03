@@ -36,6 +36,7 @@ defmodule ForemanWeb.SessionsLive do
      |> stream_configure(:grid_items, dom_id: &"grid-item-#{&1.id}")
      |> stream_configure(:rows, dom_id: &"tree-row-#{&1.id}")
      |> stream_configure(:waiting_rows, dom_id: &"waiting-#{&1.id}")
+     |> stream_configure(:pinned_rows, dom_id: &"pinned-row-#{&1.id}")
      |> refresh()}
   end
 
@@ -48,6 +49,12 @@ defmodule ForemanWeb.SessionsLive do
 
   def handle_info(:check_connection, socket) do
     socket = cancel_check(socket)
+
+    socket =
+      if socket.assigns.sessions_view == :grid and
+           length(AgentSessions.pinned()) != socket.assigns.pinned_count,
+         do: refresh(socket),
+         else: socket
 
     socket =
       cond do
@@ -108,6 +115,18 @@ defmodule ForemanWeb.SessionsLive do
       Map.new(Enum.filter(ids, &(&1 in socket.assigns.coordinator_ids)), &{&1, :collapsed})
 
     {:noreply, socket |> assign(:disclosures, disclosures) |> refresh()}
+  end
+
+  def handle_event(event, %{"id" => id}, socket) when event in ["pin", "unpin"] do
+    result = if event == "pin", do: AgentSessions.pin(id), else: AgentSessions.unpin(id)
+
+    case result do
+      {:ok, _} ->
+        {:noreply, refresh(socket)}
+
+      {:error, _} ->
+        {:noreply, assign(socket, :result, {:error, "Could not change the pin. Try again."})}
+    end
   end
 
   def handle_event("focus", %{"id" => id}, socket) do
@@ -375,6 +394,8 @@ defmodule ForemanWeb.SessionsLive do
   end
 
   defp refresh(socket) do
+    pinned = AgentSessions.pinned()
+
     entries =
       Repo.all(AgentSession)
       |> Enum.map(fn row ->
@@ -437,9 +458,24 @@ defmodule ForemanWeb.SessionsLive do
         {%{ended: socket.assigns.ended == :expanded}, %{ended: :boolean}}
         |> Ecto.Changeset.change()
         |> to_form(as: :filter),
+      pinned_count: length(pinned),
       ended_count: tree.ended_count,
       waiting_count: length(tree.waiting),
       coordinator_ids: entries |> Enum.reject(&(&1.row.kind == "build")) |> Enum.map(& &1.row.id)
+    )
+    |> stream(
+      :pinned_rows,
+      Enum.map(pinned, fn row ->
+        %{
+          id: row.id,
+          row: row,
+          view: SessionState.view(AgentSessions.label_facts(row)),
+          children_live: false,
+          coordinator: if(row.kind == "build", do: AgentSessions.coordinator(row)),
+          title: Foreman.SessionHistory.title(row)
+        }
+      end),
+      reset: true
     )
     |> stream(:grid_items, grid, reset: true)
     |> stream(:rows, rows, reset: true)
@@ -575,6 +611,90 @@ defmodule ForemanWeb.SessionsLive do
               {if view == :tree, do: "Tree", else: "Grid"}
             </button>
           </div>
+          <section :if={@pinned_count > 0} id="pinned-group" class="bb-pinned-group mb-4">
+            <h2 class="font-semibold mb-2">
+              Pinned <span class="text-foreground-softer">{@pinned_count}</span>
+            </h2>
+            <div
+              id="pinned-sessions"
+              phx-update="stream"
+              class={
+                if @sessions_view == :grid, do: "bb-pinned-grid", else: "bb-panel bb-session-panel"
+              }
+            >
+              <div :for={{id, item} <- @streams.pinned_rows} id={id}>
+                <%= if @sessions_view == :grid do %>
+                  <SessionGrid.card
+                    item={item}
+                    connection={@connection}
+                    prefix="pinned-"
+                    preview={false}
+                  />
+                <% else %>
+                  <div class={[
+                    "bb-session-row bb-pinned-row",
+                    item.row.ended_at && "bb-session-ended"
+                  ]}>
+                    <.link
+                      id={"pinned-link-#{item.id}"}
+                      navigate={~p"/sessions/#{item.id}"}
+                      class="bb-session-row-link"
+                      aria-label={"Open #{item.row.name}"}
+                    >
+                      <span class="sr-only">Open {item.row.name}</span>
+                    </.link>
+                    <div class="bb-session-name">
+                      <span class="truncate font-mono text-xs" title={item.row.name}>
+                        {item.row.name}
+                      </span>
+                      <span :if={item.row.kind != "build"} class="bb-session-kind">
+                        {if item.row.kind == "main_coordinator", do: "main", else: "epic"}
+                      </span>
+                      <span
+                        :if={item.coordinator}
+                        id={"pinned-from-#{item.id}"}
+                        class="bb-session-from truncate text-xs text-foreground-softer"
+                        title={"from #{item.coordinator.name}"}
+                      >
+                        from {item.coordinator.name}
+                      </span>
+                    </div>
+                    <div
+                      class="bb-session-ticket truncate font-mono text-xs text-foreground-softer"
+                      title={
+                        Enum.join(Enum.reject([item.row.ticket, item.row.branch], &is_nil/1), " · ")
+                      }
+                    >
+                      {item.row.ticket} <span :if={item.row.branch}>· {item.row.branch}</span>
+                    </div>
+                    <div
+                      class="bb-session-harness truncate text-xs text-foreground-softer"
+                      title={"#{item.row.harness} · #{item.row.model}"}
+                    >
+                      {item.row.harness} · {item.row.model}
+                    </div>
+                    <div class="bb-session-state">
+                      <SessionState.badge id={"pinned-state-#{item.id}"} view={item.view} />
+                    </div>
+                    <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
+                      <button
+                        id={"pinned-focus-#{item.id}"}
+                        class="bb-iconbtn bb-session-focus"
+                        phx-click="focus"
+                        phx-value-id={item.id}
+                        disabled={item.row.ended_at != nil or @connection == :tmux_error}
+                        title="Focus terminal"
+                        aria-label={"Focus #{item.row.name}"}
+                      >
+                        <.icon name="hero-command-line" class="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          </section>
           <section :if={@waiting_count > 0} id="waiting-strip" class="mb-4">
             <h2 class="font-semibold mb-2">
               Waiting on you <span class="text-foreground-softer">{@waiting_count}</span>
@@ -760,23 +880,26 @@ defmodule ForemanWeb.SessionsLive do
                         class="size-3.5 text-warning"
                       />
                     </div>
-                    <button
-                      id={"focus-#{item.id}"}
-                      class="bb-iconbtn bb-session-focus"
-                      phx-click="focus"
-                      phx-value-id={item.id}
-                      disabled={item.row.ended_at != nil or @connection == :tmux_error}
-                      title={
-                        cond do
-                          @connection == :tmux_error -> "tmux does not answer"
-                          item.row.ended_at -> "The pane is closed"
-                          true -> "Focus terminal"
-                        end
-                      }
-                      aria-label={"Focus #{item.row.name}"}
-                    >
-                      <.icon name="hero-command-line" class="size-4" />
-                    </button>
+                    <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.pin row={item.row} />
+                      <button
+                        id={"focus-#{item.id}"}
+                        class="bb-iconbtn bb-session-focus"
+                        phx-click="focus"
+                        phx-value-id={item.id}
+                        disabled={item.row.ended_at != nil or @connection == :tmux_error}
+                        title={
+                          cond do
+                            @connection == :tmux_error -> "tmux does not answer"
+                            item.row.ended_at -> "The pane is closed"
+                            true -> "Focus terminal"
+                          end
+                        }
+                        aria-label={"Focus #{item.row.name}"}
+                      >
+                        <.icon name="hero-command-line" class="size-4" />
+                      </button>
+                    </div>
                   </div>
                 <% end %>
               </div>
