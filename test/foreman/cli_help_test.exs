@@ -221,6 +221,18 @@ defmodule Foreman.CLIHelpTest do
     assert Foreman.CLIExampleCheck.check(files) == []
   end
 
+  test "session report appears in all three help forms with its report flags" do
+    assert capture_io(fn -> assert Foreman.CLI.run(["help"]) == 0 end) =~ "session report"
+    assert capture_io(fn -> assert Foreman.CLI.run(~w(help session)) == 0 end) =~ "report"
+
+    output =
+      capture_io(fn -> assert Foreman.CLI.run(~w(help session report)) == 0 end)
+
+    assert output =~ "Usage: foreman session report --state"
+    for flag <- ~w(state kind seq started-at session json), do: assert(output =~ "--#{flag}")
+    assert capture_io(fn -> assert Foreman.CLI.run(~w(session report --help)) == 0 end) == output
+  end
+
   test "session explain help describes only the offline parser flags" do
     output = capture_io(fn -> assert Foreman.CLI.run(["help", "session", "explain"]) == 0 end)
     assert output =~ "saved screen"

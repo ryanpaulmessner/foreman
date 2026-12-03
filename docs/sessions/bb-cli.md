@@ -92,8 +92,9 @@ After a timestamped report, reports without a start time are ignored. The extens
 
 The API action is `session_report`, with `session`, `state`, `kind`, `seq`, and optional `started_at` fields.
 Success returns the session `id` and stored lifecycle `state`. Ignored reports also return `ignored: true`.
-Refusals use HTTP 422. The CLI keeps the existing handled-failure result: exit 0 with a warning, or JSON with `--json`.
-This command is never queued when the board is unavailable.
+Refusals use HTTP 422. The CLI uses the named results: `saved` on success, `refused` on refusal,
+and `unavailable` when the board gives no answer. Failure output includes `kind`, `message`, and `hint` with `--json`.
+As a group C command, it keeps exit 0 for handled failures and never writes to the spool.
 
 The board stores `report_state`, `report_seq`, its receipt time in `report_at`, and the optional agent start time in `report_started_at`.
 Waiting states are stored as `waiting.question`, `waiting.permission`, or `waiting.usage_limit`.
@@ -776,10 +777,10 @@ Flag sets: board. Also accepts `--help`.
 
 ### session
 
-Register, capture or explain a session.
+Register, report, capture or explain a session.
 
 ```text
-foreman session <register|capture|explain> [options]
+foreman session <register|report|capture|explain> [options]
 ```
 
 Flag sets: board. Also accepts `--help`.
@@ -790,6 +791,16 @@ Register the current agent session.
 
 ```text
 foreman session register --name <name> --workdir <path> --harness <claude|pi> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session report
+
+Report agent state; waiting requires --kind. Does not spool; keeps best-effort exit codes.
+
+```text
+foreman session report --state <working|idle|waiting> --seq <counter> [options]
 ```
 
 Flag sets: board. Also accepts `--help`.
@@ -1042,6 +1053,10 @@ Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling s
 - `--all-coordinators` (boolean): Send a note to all coordinators.
 - `--pane` (string): Tmux pane ID.
 - `--reason` (string): Withdrawal or session-wait reason.
+- `--state` (string): Reported session state: working, idle or waiting.
+- `--kind` (string): Waiting kind: question, permission or usage_limit.
+- `--seq` (integer): Non-negative session report counter; must increase within an agent run.
+- `--started-at` (string): Stable UTC ISO8601 agent start time; permits counter resets on restart.
 - `--provider` (string): Session provider.
 - `--reset-at` (string): Provider reset time.
 - `--head` (string): Pull request head branch.

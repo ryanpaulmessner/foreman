@@ -216,6 +216,7 @@ defmodule Foreman.SessionReportTest do
     assert {200, _} = report("build", "waiting", 1, %{"kind" => "usage_limit"})
     [card] = AgentSessions.open_cards(row.id)
     parent = self()
+    editor = start_supervised!({Agent, fn -> "" end})
 
     runner = fn _, args, _ ->
       cond do
@@ -223,9 +224,11 @@ defmodule Foreman.SessionReportTest do
           {"project\tcoordinator\t@1\t%21\t100\t1\nproject\tcoordinator\t@1\t%22\t101\t0\n", 0}
 
         "capture-pane" in args ->
-          {"Usage limit", 0}
+          refute "-e" in args
+          {"Usage limit\n───\n#{Agent.get(editor, & &1)}\n───\nfooter", 0}
 
         "send-keys" in args ->
+          if "-l" in args, do: Agent.update(editor, fn _ -> List.last(args) end)
           send(parent, {:typed, args})
           {"", 0}
       end
@@ -237,7 +240,9 @@ defmodule Foreman.SessionReportTest do
     assert {200, _} = report("build", "waiting", 2, %{"kind" => "usage_limit"})
 
     assert {:ok, _} = Foreman.SessionWaiting.continue(card.id, runner: runner)
-    assert_received {:typed, ["-N", "-L", _, "send-keys", "-t", "%22" | _]}
+    assert_received {:typed, ["-N", "-L", _, "send-keys", "-t", "%22", "-l", "--", "continue"]}
+    assert_received {:typed, ["-N", "-L", _, "send-keys", "-t", "%22", "Enter"]}
+    Agent.update(editor, fn _ -> "" end)
 
     replaced = fn command, args, opts ->
       {text, status} = runner.(command, args, opts)

@@ -196,15 +196,18 @@ defmodule Foreman.CLITransportTest do
 
     output =
       capture_io(fn ->
-        assert CLI.run(~w(session report --state idle --seq 1 --json),
-                 session: "pane-build",
+        assert CLI.run(~w(session report --state idle --seq 1 --session pane-build --json),
                  url: "http://127.0.0.1:1",
                  req_options: [plug: {Req.Test, __MODULE__}],
                  database: Repo.config()
                ) == 0
       end)
 
-    assert Jason.decode!(output)["warning"] =~ "not queued"
+    body = Jason.decode!(output)
+    assert body["kind"] == "unavailable"
+    assert body["message"] == "foreman unavailable; command was not queued"
+    assert body["warning"] == body["message"]
+    assert body["hint"] == "foreman help"
     assert System.monotonic_time(:millisecond) - started < 3_000
     assert Repo.aggregate("spooled_events", :count) == before
   end
