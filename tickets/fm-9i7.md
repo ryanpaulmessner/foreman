@@ -2,7 +2,7 @@
 id: fm-9i7
 title: "Merge retry after a failed attempt reuses the failed action"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []
