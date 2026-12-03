@@ -2,7 +2,7 @@
 id: fm-2a4.3
 title: "The board knows which sessions Ryan has seen (terminal focus and the output tab)"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-w7e.2"]

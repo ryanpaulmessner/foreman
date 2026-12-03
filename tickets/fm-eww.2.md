@@ -2,7 +2,7 @@
 id: fm-eww.2
 title: "Save the last screen while a session runs and when its agent exits"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: ["fm-eww.1"]

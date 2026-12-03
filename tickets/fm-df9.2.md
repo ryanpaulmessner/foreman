@@ -2,7 +2,7 @@
 id: fm-df9.2
 title: "Peek: see a session's live output in a panel over the page you are on"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-df9
 blocked_by: ["fm-df9.1"]
