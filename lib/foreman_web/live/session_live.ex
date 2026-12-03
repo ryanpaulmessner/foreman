@@ -699,6 +699,8 @@ defmodule ForemanWeb.SessionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       flash={@flash}
       active={:sessions}
       repos={@repos}

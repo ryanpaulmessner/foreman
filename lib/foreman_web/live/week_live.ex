@@ -45,7 +45,7 @@ defmodule ForemanWeb.WeekLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active={:week}>
+    <Layouts.app socket={@socket} panels={@panels} flash={@flash} active={:week}>
       <div class="mx-auto w-full max-w-5xl p-4 sm:p-8">
         <header class="mb-8 flex flex-wrap items-baseline justify-between gap-2">
           <h1 class="text-2xl font-semibold tracking-tight">This week</h1>

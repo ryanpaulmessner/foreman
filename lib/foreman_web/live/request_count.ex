@@ -12,6 +12,7 @@ defmodule ForemanWeb.RequestCount do
     {:cont,
      socket
      |> ForemanWeb.RequestDrawer.mount()
+     |> ForemanWeb.Panels.mount()
      |> refresh()
      |> attach_hook(:request_count_params, :handle_params, fn _, _, socket ->
        {:cont, refresh(socket)}

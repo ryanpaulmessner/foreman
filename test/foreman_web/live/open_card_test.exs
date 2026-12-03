@@ -345,7 +345,12 @@ defmodule ForemanWeb.OpenCardTest do
     refute has_element?(view, "#card-focus-#{unknown.id}")
 
     render_patch(view, "/needs-you?card=#{live_card.id}")
-    assert has_element?(view, "#card-source-#{live_card.id} a[href='/sessions/#{live_row.id}']")
+
+    assert has_element?(
+             view,
+             "#card-source-#{live_card.id} button[data-peek-id='#{live_row.id}']"
+           )
+
     refute render(view) =~ "answer goes to"
 
     render_patch(view, "/needs-you?card=#{unknown.id}")

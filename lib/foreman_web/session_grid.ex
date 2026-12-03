@@ -33,18 +33,25 @@ defmodule ForemanWeb.SessionGrid do
         <span :if={@item.row.kind != "build"} class="bb-session-kind">
           {if @item.row.kind == "main_coordinator", do: "main", else: "epic"}
         </span>
-        <button
-          :if={!@dead}
-          id={"grid-focus-#{@item.id}"}
-          class="bb-iconbtn bb-grid-focus"
-          phx-click="focus"
-          phx-value-id={@item.id}
-          disabled={@connection == :tmux_error}
-          title={if @connection == :tmux_error, do: "tmux does not answer", else: "Focus terminal"}
-          aria-label={"Focus #{@item.row.name}"}
-        >
-          <.icon name="hero-command-line" class="size-4" />
-        </button>
+        <div class="bb-grid-actions">
+          <ForemanWeb.Panels.button
+            id={"grid-peek-#{@item.id}"}
+            session_id={@item.id}
+            name={@item.row.name}
+          />
+          <button
+            :if={!@dead}
+            id={"grid-focus-#{@item.id}"}
+            class="bb-iconbtn bb-grid-focus"
+            phx-click="focus"
+            phx-value-id={@item.id}
+            disabled={@connection == :tmux_error}
+            title={if @connection == :tmux_error, do: "tmux does not answer", else: "Focus terminal"}
+            aria-label={"Focus #{@item.row.name}"}
+          >
+            <.icon name="hero-command-line" class="size-4" />
+          </button>
+        </div>
       </div>
       <ForemanWeb.SessionState.badge id={"grid-state-#{@item.id}"} view={@item.view} />
       <span :if={@dead} class="text-xs text-foreground-softer">The terminal is closed</span>

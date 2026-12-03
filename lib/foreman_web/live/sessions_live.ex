@@ -39,6 +39,8 @@ defmodule ForemanWeb.SessionsLive do
      |> refresh()}
   end
 
+  def handle_params(_, _, socket), do: {:noreply, socket}
+
   def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, refresh(socket)}
 
   def handle_info({:check_connection, token}, %{assigns: %{check_token: token}} = socket),
@@ -443,6 +445,8 @@ defmodule ForemanWeb.SessionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       flash={@flash}
       active={:sessions}
       repos={@repos}
@@ -578,12 +582,15 @@ defmodule ForemanWeb.SessionsLive do
               phx-update="stream"
               class={["bb-session-waiting", @waiting == :collapsed && "bb-session-waiting-capped"]}
             >
-              <.link
-                :for={{id, item} <- @streams.waiting_rows}
-                id={id}
-                navigate={item.href}
-                class="bb-session-wait"
-              >
+              <div :for={{id, item} <- @streams.waiting_rows} id={id} class="bb-session-wait relative">
+                <.link navigate={item.href} class="bb-session-row-link" aria-label={item.action}>
+                  <span class="sr-only">{item.action}</span>
+                </.link>
+                <ForemanWeb.Panels.button
+                  id={"waiting-peek-#{item.id}"}
+                  session_id={item.row.id}
+                  name={item.row.name}
+                />
                 <span class="font-medium text-xs" title={item.action}>{item.action}</span>
                 <span class="text-xs text-foreground-softer truncate">
                   {item.row.name} ·
@@ -591,7 +598,7 @@ defmodule ForemanWeb.SessionsLive do
                     item.facts.card_at || item.row.state_at || item.row.started_at
                   } />
                 </span>
-              </.link>
+              </div>
             </div>
             <button
               :if={@waiting_count > 4}
@@ -754,23 +761,30 @@ defmodule ForemanWeb.SessionsLive do
                         class="size-3.5 text-warning"
                       />
                     </div>
-                    <button
-                      id={"focus-#{item.id}"}
-                      class="bb-iconbtn bb-session-focus"
-                      phx-click="focus"
-                      phx-value-id={item.id}
-                      disabled={item.row.ended_at != nil or @connection == :tmux_error}
-                      title={
-                        cond do
-                          @connection == :tmux_error -> "tmux does not answer"
-                          item.row.ended_at -> "The pane is closed"
-                          true -> "Focus terminal"
-                        end
-                      }
-                      aria-label={"Focus #{item.row.name}"}
-                    >
-                      <.icon name="hero-command-line" class="size-4" />
-                    </button>
+                    <div class="bb-session-actions">
+                      <ForemanWeb.Panels.button
+                        id={"peek-#{item.id}"}
+                        session_id={item.id}
+                        name={item.row.name}
+                      />
+                      <button
+                        id={"focus-#{item.id}"}
+                        class="bb-iconbtn bb-session-focus"
+                        phx-click="focus"
+                        phx-value-id={item.id}
+                        disabled={item.row.ended_at != nil or @connection == :tmux_error}
+                        title={
+                          cond do
+                            @connection == :tmux_error -> "tmux does not answer"
+                            item.row.ended_at -> "The pane is closed"
+                            true -> "Focus terminal"
+                          end
+                        }
+                        aria-label={"Focus #{item.row.name}"}
+                      >
+                        <.icon name="hero-command-line" class="size-4" />
+                      </button>
+                    </div>
                   </div>
                 <% end %>
               </div>
