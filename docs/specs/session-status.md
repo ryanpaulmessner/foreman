@@ -29,10 +29,10 @@ Success for Ryan: when the Sessions page says a session is idle or waits on him,
    | Order | Signal | Applies to | Gives |
    |---|---|---|---|
    | 1 | A report from the agent (Claude hooks, the Pi extension), newer than the last screen change | Sessions that have hooks or the extension | working, idle, waiting (question, permission, usage limit) |
-   | 2 | Terminal title starts with a spinner glyph (Braille block, or one of ◐◑◒◓) and a space | Claude Code | working |
+   | 2 | The live bottom of the screen shows that a turn runs: the footer under the prompt box has "esc to interrupt", or the line above the prompt box is the spinner line with its timer (`· Percolating… (2m 17s · …)`). This is a rule in the prompt rules file with the state working. A terminal title that starts with a spinner glyph (Braille block, or one of ◐◑◒◓) also counts; Claude Code shows that title only outside tmux. | Claude Code | working |
    | 3 | A prompt rule matches the live bottom of the screen | Claude Code | waiting, with a kind (permission or question) |
-   | 4 | Terminal title starts with `✳` and a space, and no prompt rule matches | Claude Code | idle |
-   | 5 | The activity mark (today's rule), with the 120 s quiet time | All other programs, and a Claude or Pi pane with no title signal | working or idle |
+   | 4 | The prompt box is on screen, and no working rule and no prompt rule matches | Claude Code | idle |
+   | 5 | The activity mark (today's rule), with the 120 s quiet time | All other programs, and a Claude or Pi pane whose screen shows no prompt box | working or idle |
 
    The harness comes from the session row; a row with no harness uses signal 5 only. The pane title and the pane's current command are added to the two listings the monitor already makes each tick (one for the default tmux server, one for the board's own server). Signals 2 to 4 apply only while the current command is not a shell: when the agent has exited to the shell, signal 5 applies. The board captures a pane's screen for signal 3 only when signal 2 did not apply and the title or the activity mark changed since the last capture.
 
@@ -40,7 +40,7 @@ Success for Ryan: when the Sessions page says a session is idle or waits on him,
 
 2. **Prompt rules are data (agent call).** One rules file in the repo lists each known Claude Code prompt: an id, the state it gives, the kind, the region to look in (the last N non-empty lines, or the text after the last horizontal rule) and the patterns that must and must not match. The first set covers: a tool permission dialog, a Bash permission dialog, a question with options (AskUserQuestion), an MCP input request, and the plan-approval prompt. A rule matches only in its region, never in the scrollback. The file records the Claude Code version each rule was checked against. The existing empty-prompt check for replies stays a separate module; it is not changed here.
 
-3. **Idle needs two reads; waiting and working need one (agent call).** A session goes from working to idle only when two ticks in a row give idle. Working and waiting apply on the first read. With the 3 s tick this puts idle at 6 s or less after the title changes, against 120 s today.
+3. **Idle needs two reads; waiting and working need one (agent call).** A session goes from working to idle only when two ticks in a row give idle. Working and waiting apply on the first read. With the 3 s tick this puts idle at 6 s or less after the turn ends, against 120 s today.
 
 4. **A screen prompt with no card (user: "Make a card", card 1a75283c, 2026-12-02; the details are agent calls).** When signal 3 gives waiting and the session has no open card, the board makes a session-waiting card with the reason the hooks use today: `permission` for a permission dialog, `input` for a question with options.
    - The card stores the pane, the pane's process and the id of the rule that matched. It closes when that rule has not matched for two reads in a row. It does not use today's whole-screen digest, because a redraw under the dialog would close it and the next tick would open a new one.
@@ -77,6 +77,16 @@ Success for Ryan: when the Sessions page says a session is idle or waits on him,
 
 9. **Saved screens are the tests (agent call).** Each rule has at least one saved real screen that must match and one that must not (for example the same dialog text quoted in a transcript). A new Claude Code layout is handled by adding a screen file and a rule, with no other code change.
 
+## Change on 2026-12-03: the screen, not the title, tells working from idle
+
+Found while building fm-w7e.2 (Ryan chose "Stop for signal redesign" on card d9785988): Claude Code 2.1.335 shows the busy mark in the terminal title only when it does not run in a multiplexer. In tmux the title starts with `✳` while a turn runs and while the session is idle, so the first version of signals 2 and 4 (spinner title = working, `✳` title = idle) showed a working session as idle. All of Ryan's sessions run in tmux.
+
+What changed in decision 1: signal 2 is now a screen rule for a running turn, and signal 4 is "the prompt box is on screen and no rule matches". The `✳` title is no longer a signal. The stored signal names are `report`, `rule` (a prompt rule or the working rule, with its rule id), `screen` (idle from the prompt box), `title` (a spinner title, outside tmux only) and `activity`.
+
+What this costs: the board must read the screen of a Claude pane on each tick while its activity mark changes, where the first version read it only when the title did not say working. One tmux capture per changing Claude pane per tick; no capture for a pane whose mark did not change and whose status is confirmed.
+
+Checked on 2026-12-03 on 18 live Claude panes (shapes only): 17 idle panes had neither mark, and the one working pane had both.
+
 ## UI states (session detail page and Sessions tree rows, the status line)
 
 Mockup: https://claude.ai/artifact/2zKujHQoZCm5LhRVi4BKXK
@@ -84,8 +94,8 @@ Mockup: https://claude.ai/artifact/2zKujHQoZCm5LhRVi4BKXK
 | State | Copy |
 |---|---|
 | Prompt rule matched | Waiting on you · <prompt name> · <time> ago · seen on screen |
-| Terminal title, working | Working · [Round N ·] for <time> · terminal title |
-| Terminal title, idle | Idle · for <time> · terminal title |
+| Screen, working | Working · [Round N ·] for <time> · screen |
+| Screen, idle | Idle · for <time> · screen |
 | Report from the agent | <Status> · <detail> · reported by the agent |
 | Activity rule | Working · output <time> ago · activity rule |
 | The pane could not be read | <Last status> · Status from <time>. The board cannot read this pane now. |
@@ -99,7 +109,7 @@ For a card the board made from the screen, the next-step panel says "It shows a 
 - [ ] A Claude session that starts a turn shows Working within 5 s.
 - [ ] A Claude session that was started by hand in tmux and registered (no hooks) shows "Waiting on you" within 5 s of a Bash permission dialog, and leaves that state within 5 s after the dialog is answered in the terminal. Baseline: never waits.
 - [ ] The same dialog text in the scrollback of an idle session does not make it wait (saved-screen test).
-- [ ] A session whose only output is a spinner or a clock is not held in Working by that output when its title says idle.
+- [ ] A session whose only output is a spinner or a clock is not held in Working by that output when its screen shows an idle prompt box.
 - [ ] A Pi build started by `pi-window` that shows a confirm prompt shows "Waiting on you" within 5 s with no `pi-wait` running. Baseline: working or idle.
 - [ ] A Pi build that ends a turn with no question shows Idle within 10 s.
 - [ ] A program that is neither Claude nor Pi behaves as today (activity rule, 120 s).

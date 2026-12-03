@@ -2,6 +2,8 @@
 
 Spec: `docs/specs/session-status.md` · Drawn at: foreman `d39e9fb` · Legend: green = added, amber = changed, red = removed
 
+Changed on 2026-12-03: Claude Code in tmux does not show a busy terminal title, so working and idle now come from the screen (the working rule, and the prompt box with no rule match). See the spec's change section. The model check is not affected: its states and events are the same; only what fires them changed.
+
 ## Data
 
 from: `priv/repo/migrations/20261103211112_create_agent_sessions.exs`, `20261104152616_add_lifecycle_to_agent_sessions.exs` and `lib/foreman/agent_session.ex`, at `d39e9fb`. Only the columns that matter here are shown.
@@ -23,7 +25,7 @@ erDiagram
     text report_state "+ column: last state the agent reported"
     bigint report_seq "+ column: counter of that report"
     timestamp report_at "+ column: time of that report"
-    text status_signal "+ column: report, title, rule or activity"
+    text status_signal "+ column: report, rule, screen, title or activity"
     text status_rule "+ column: id of the prompt rule that matched"
   }
   approval_requests {
@@ -63,8 +65,8 @@ stateDiagram-v2
 
 | Event | Fired today by | Fired after this spec by |
 |---|---|---|
-| `output_changed` | A changed activity mark | ~ Signal result "working": an agent report, the spinner in the terminal title, or (other programs) a changed activity mark |
-| `quiet` | The same mark for 120 s | ~ Signal result "idle" on two reads in a row: an agent report, the `✳` title with no prompt rule match, or (other programs) the same mark for 120 s |
+| `output_changed` | A changed activity mark | ~ Signal result "working": an agent report, the working rule on the screen (a running turn), or (other programs) a changed activity mark |
+| `quiet` | The same mark for 120 s | ~ Signal result "idle" on two reads in a row: an agent report, the prompt box on screen with no rule match, or (other programs) the same mark for 120 s |
 | `permission_prompt` | A permission card that opens (hook or `ask`) | ~ Also: a prompt rule with kind permission, or an agent report |
 | `asked` | A question card that opens | ~ Also: a prompt rule with kind question, or an agent report |
 | `prompt_cleared` | A permission card that closes | ~ Also: the rule has not matched for two reads |
@@ -142,12 +144,12 @@ sequenceDiagram
   participant L as Session lifecycle
   participant R as Requests (cards)
   participant U as Ryan
-  P->>P: turn runs, title shows a spinner
+  P->>P: turn runs, the screen shows the working line
   M->>P: list panes (title, command, activity)
-  M->>D: title = spinner
+  M->>D: screen = working line
   D-->>M: working, signal title
   M->>L: Session: output_changed (only if not working)
-  P->>P: Bash permission dialog, title no longer a spinner
+  P->>P: Bash permission dialog replaces the prompt box
   M->>P: list panes, then capture the bottom of this pane
   M->>D: title, screen
   D-->>M: waiting, kind permission, rule bash_permission
@@ -156,7 +158,7 @@ sequenceDiagram
   R-->>U: card in Needs you, notification
   U->>P: answers in the terminal
   M->>P: list panes, capture
-  M->>D: title = spinner
+  M->>D: screen = working line
   D-->>M: working (first read: rule gone once)
   M->>D: next tick
   D-->>M: working (second read: rule gone twice)
@@ -196,8 +198,8 @@ Changed screen: session detail page (and the same line on the Sessions tree rows
 | State | Copy |
 |---|---|
 | Prompt rule matched | Waiting on you · <prompt name> · <time> ago · seen on screen |
-| Terminal title, working | Working · [Round N ·] for <time> · terminal title |
-| Terminal title, idle | Idle · for <time> · terminal title |
+| Screen, working | Working · [Round N ·] for <time> · screen |
+| Screen, idle | Idle · for <time> · screen |
 | Report from the agent | <Status> · <detail> · reported by the agent |
 | Activity rule | Working · output <time> ago · activity rule |
 | Pane cannot be read (error) | <Last status> · Status from <time>. The board cannot read this pane now. |
