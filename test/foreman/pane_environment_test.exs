@@ -253,6 +253,11 @@ defmodule Foreman.PaneEnvironmentTest do
 
     System.cmd("tmux", ["-L", socket, "send-keys", "-t", window, "Enter"])
 
+    shells =
+      if expected.shell == "sh" and :os.type() == {:unix, :darwin},
+        do: ["sh\n", "bash\n"],
+        else: [expected.shell <> "\n"]
+
     assert eventually(fn ->
              elem(
                System.cmd("tmux", [
@@ -265,7 +270,7 @@ defmodule Foreman.PaneEnvironmentTest do
                  ~S(#{pane_current_command})
                ]),
                0
-             ) == expected.shell <> "\n"
+             ) in shells
            end)
 
     if Map.has_key?(expected, :auth_socket) do

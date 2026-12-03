@@ -43,6 +43,32 @@ defmodule Foreman.SessionCapturesTest do
       end
     end
 
+    for source <- [:exit, :stop, :park, :poll] do
+      test "a concurrent #{source} save cannot be overwritten by a stale poll decision" do
+        row = agent_session()
+        {:ok, _} = SessionCaptures.save(row.id, "first", :poll, @t0)
+        handler = "capture-race-#{System.unique_integer()}"
+        at = DateTime.add(@t0, 60)
+
+        :telemetry.attach(
+          handler,
+          [:foreman, :repo, :query],
+          fn _, _, meta, _ ->
+            if String.contains?(meta.query, "FROM \"session_captures\"") do
+              :telemetry.detach(handler)
+              SessionCaptures.save(row.id, "winner", unquote(source), at)
+            end
+          end,
+          nil
+        )
+
+        on_exit(fn -> :telemetry.detach(handler) end)
+
+        assert {:ok, :kept} = SessionCaptures.save(row.id, "stale", :poll, at)
+        assert %{output: "winner"} = SessionCaptures.get(row.id)
+      end
+    end
+
     test "an exit save replaces an earlier Stop or poll save" do
       row = agent_session()
       {:ok, _} = SessionCaptures.save(row.id, "stopping", :stop, @t0)
@@ -58,6 +84,25 @@ defmodule Foreman.SessionCapturesTest do
       {:ok, _} = SessionCaptures.save(row.id, "last run", :exit, @t0)
       {:ok, _, _} = AgentSessions.fire(row, :resume)
       assert SessionCaptures.get(row.id) == nil
+    end
+
+    test "poll writers share a sixty second limit and unchanged output is not saved" do
+      row = agent_session()
+      {:ok, _} = SessionCaptures.save(row.id, "one", :poll, @t0)
+      assert {:ok, :kept} = SessionCaptures.save(row.id, "two", :poll, DateTime.add(@t0, 59))
+      assert {:ok, :kept} = SessionCaptures.save(row.id, "one", :poll, DateTime.add(@t0, 60))
+
+      assert {:ok, %{output: "two"}} =
+               SessionCaptures.save(row.id, "two", :poll, DateTime.add(@t0, 60))
+    end
+
+    test "saved screens contain at most the last two hundred lines" do
+      row = agent_session()
+      output = Enum.map_join(1..240, "\n", &to_string/1) <> "\n"
+      {:ok, _} = SessionCaptures.save(row.id, output, :exit, @t0)
+
+      assert SessionCaptures.get(row.id).output ==
+               Enum.map_join(41..240, "\n", &to_string/1) <> "\n"
     end
 
     test "bad input is refused" do
@@ -212,6 +257,7 @@ defmodule Foreman.SessionCapturesTest do
 
       assert {200, %{saved: true}} = Foreman.AgentCommands.execute(request)
       assert %{reason: "exit", output: "bye\n"} = SessionCaptures.get(row.id)
+      assert %{state: "ended", end_reason: "exited"} = AgentSessions.get(row.id)
       assert Repo.aggregate("agent_receipts", :count) == 0
 
       assert {422, %{error: "unknown_session", message: message}} =

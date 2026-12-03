@@ -452,6 +452,8 @@ defmodule Foreman.Sessions do
         _ -> history
       end
 
+    Foreman.SessionWaiting.reconcile_rule_sessions()
+
     sessions =
       Repo.all(from s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
 
@@ -469,6 +471,7 @@ defmodule Foreman.Sessions do
       history
     end)
     |> prune_observations()
+    |> Foreman.SessionCaptures.save_observations()
   end
 
   defp prune_observations(history) do
