@@ -69,6 +69,46 @@ When HTTP or authentication is unavailable, writes go directly to Postgres. `BOA
 
 Replay takes committed pending rows in ID order under a database advisory lock. An applied or rejected row remains as a receipt. A missing project/entity or transient failure leaves the oldest row pending for a later boot/tick. A permanently unresolved row holds later rows pending; inspect `spooled_events.result`, `request`, and `state` rather than deleting authoritative records blindly.
 
+## Agent status reports
+
+```sh
+foreman session report --state working --seq 41
+foreman session report --state waiting --kind permission --seq 42
+foreman session report --state idle --seq 43
+```
+
+`--state` accepts `working`, `idle`, or `waiting`. Waiting requires `--kind question|permission|usage_limit`.
+Other states reject `--kind`. `--seq` is required and accepts integers from 0 through 9223372036854775807.
+`FOREMAN_SESSION` supplies the registered name. `--session` overrides it. The board never resolves this command by window name or caller pane.
+Unknown or ended names are refused. Only registered Claude and Pi sessions can report.
+
+For an agent that resets its counter on restart, every report includes
+`--started-at <UTC-ISO8601>`, such as `--started-at 2026-12-03T12:00:00.000000Z`.
+The agent chooses this timestamp once at process start, then keeps it unchanged for that run.
+A later start time permits the counter to restart at zero. An older start time is ignored, regardless of its counter.
+Within one start time, lower and equal counters are ignored. Future timestamps are refused.
+Without this flag, the counter must keep increasing for the session row's lifetime.
+After a timestamped report, reports without a start time are ignored. The extension must therefore retain the flag on every subsequent report.
+
+The API action is `session_report`, with `session`, `state`, `kind`, `seq`, and optional `started_at` fields.
+Success returns the session `id` and stored lifecycle `state`. Ignored reports also return `ignored: true`.
+Refusals use HTTP 422. The CLI uses the named results: `saved` on success, `refused` on refusal,
+and `unavailable` when the board gives no answer. Failure output includes `kind`, `message`, and `hint` with `--json`.
+As a group C command, it keeps exit 0 for handled failures and never writes to the spool.
+
+The board stores `report_state`, `report_seq`, its receipt time in `report_at`, and the optional agent start time in `report_started_at`.
+Waiting states are stored as `waiting.question`, `waiting.permission`, or `waiting.usage_limit`.
+A report sets `status_signal` to `report` and clears `status_rule`.
+Idle applies immediately. The report yields after two conflicting reads following a screen or activity change.
+A new report wins again, including after a counter reset with a later start time.
+
+A waiting report reuses the session's pending session-waiting card for that reason, or opens one on its ticket.
+Question maps to the existing `input` reason. A later working or idle report closes session-waiting cards, not unrelated approval cards.
+A session without a project and ticket still changes status but cannot open a card.
+Report-owned cards do not close on a screen digest change. They close when the report yields to a non-waiting observation or the session ends.
+External card actions target the registered pane, even when another pane in its window is active.
+Continue retains the process and screen checks. If the board could not capture the pane when the report arrived, Continue is refused.
+
 ## Decision requests (bb-zgd.1)
 
 ```sh
@@ -737,10 +777,10 @@ Flag sets: board. Also accepts `--help`.
 
 ### session
 
-Register, capture or explain a session.
+Register, report, capture or explain a session.
 
 ```text
-foreman session <register|capture|explain> [options]
+foreman session <register|report|capture|explain> [options]
 ```
 
 Flag sets: board. Also accepts `--help`.
@@ -751,6 +791,16 @@ Register the current agent session.
 
 ```text
 foreman session register --name <name> --workdir <path> --harness <claude|pi> [options]
+```
+
+Flag sets: board. Also accepts `--help`.
+
+### session report
+
+Report agent state; waiting requires --kind. Does not spool; keeps best-effort exit codes.
+
+```text
+foreman session report --state <working|idle|waiting> --seq <counter> [options]
 ```
 
 Flag sets: board. Also accepts `--help`.
@@ -1003,6 +1053,10 @@ Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling s
 - `--all-coordinators` (boolean): Send a note to all coordinators.
 - `--pane` (string): Tmux pane ID.
 - `--reason` (string): Withdrawal or session-wait reason.
+- `--state` (string): Reported session state: working, idle or waiting.
+- `--kind` (string): Waiting kind: question, permission or usage_limit.
+- `--seq` (integer): Non-negative session report counter; must increase within an agent run.
+- `--started-at` (string): Stable UTC ISO8601 agent start time; permits counter resets on restart.
 - `--provider` (string): Session provider.
 - `--reset-at` (string): Provider reset time.
 - `--head` (string): Pull request head branch.

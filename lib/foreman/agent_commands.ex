@@ -28,8 +28,9 @@ defmodule Foreman.AgentCommands do
                 nil ->
                   {status, body} = command(request)
 
-                  if request["action"] in ["coordinator", "coordinator_note"] and status != 200,
-                    do: Repo.rollback({status, body})
+                  if request["action"] in ["coordinator", "coordinator_note", "session_report"] and
+                       status != 200,
+                     do: Repo.rollback({status, body})
 
                   if status not in [404, 503] do
                     Repo.insert_all("agent_receipts", [
@@ -100,6 +101,19 @@ defmodule Foreman.AgentCommands do
            message:
              "Supply a session name and a note. The full message must be at most 2000 bytes."
          }}
+    end
+  end
+
+  defp command(%{"action" => "session_report"} = request) do
+    case Foreman.SessionReport.accept(request) do
+      {:ok, body} ->
+        {200, body}
+
+      {:error, :unknown_session} ->
+        {422, %{error: "unknown_session", message: "No live session has this registered name."}}
+
+      {:error, reason} ->
+        {422, %{error: reason}}
     end
   end
 

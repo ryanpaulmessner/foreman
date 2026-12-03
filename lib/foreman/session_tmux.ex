@@ -90,19 +90,22 @@ defmodule Foreman.SessionTmux do
 
     with true <- is_binary(window) and window != "",
          {:ok, output} <- external_cmd(["list-panes", "-a", "-F", format], opts),
-         [[project, _name, wid, pane, pid, "1"]] <-
+         [[project, _name, wid, pane, pid, _active]] <-
            output
            |> String.split("\n", trim: true)
            |> Enum.map(&String.split(&1, "\t"))
            |> Enum.filter(fn
-             [_, name, wid, _, _, "1"] -> window in [name, wid]
-             _ -> false
+             [_, name, wid, pane, _, active] ->
+               window == pane or (active == "1" and window in [name, wid])
+
+             _ ->
+               false
            end),
          {:ok, content} <- external_cmd(["capture-pane", "-p", "-J", "-t", pane], opts) do
       {:ok,
        %{
          "target" => "external",
-         "window" => wid,
+         "window" => if(window == pane, do: pane, else: wid),
          "pane" => pane,
          "pid" => pid,
          "snapshot" => digest(content),
