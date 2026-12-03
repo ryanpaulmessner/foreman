@@ -68,6 +68,94 @@ defmodule Foreman.CLITransportTest do
     refute body["message"] =~ "not saved"
   end
 
+  test "built CLI returns saved, refused, and pending timeout codes", %{token: token} do
+    for {args, status, response, expected} <- [
+          {["ask", "decision", "s-1"], 200, %{"id" => "card-id", "state" => "pending"}, 0},
+          {["ask", "decision", "s-1"], 422, %{"error" => "try_it_missing"}, 4},
+          {["wait", "card-id", "--timeout", "0"], 200, %{"id" => "card-id", "state" => "pending"},
+           9}
+        ] do
+      {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+      {:ok, {_, port}} = :inet.sockname(listener)
+      on_exit(fn -> :gen_tcp.close(listener) end)
+
+      worker =
+        start_supervised!(
+          {Task,
+           fn ->
+             {:ok, socket} = :gen_tcp.accept(listener)
+             {:ok, _} = :gen_tcp.recv(socket, 0, 5_000)
+             body = Jason.encode!(response)
+
+             :ok =
+               :gen_tcp.send(
+                 socket,
+                 "HTTP/1.1 #{status} Result\r\ncontent-type: application/json\r\ncontent-length: #{byte_size(body)}\r\nconnection: close\r\n\r\n#{body}"
+               )
+
+             :gen_tcp.close(socket)
+           end},
+          id: port
+        )
+
+      ref = Process.monitor(worker)
+
+      {output, code} =
+        System.cmd(Path.expand("foreman"), args ++ ["--json"],
+          env: [
+            {"FOREMAN_URL", "http://127.0.0.1:#{port}"},
+            {"FOREMAN_TOKEN_FILE", token},
+            {"PGPORT", "1"},
+            {"FOREMAN_DATABASE_URL", nil},
+            {"DATABASE_URL", nil}
+          ],
+          stderr_to_stdout: true
+        )
+
+      assert code == expected
+      body = Jason.decode!(output)
+
+      if status == 422 do
+        assert body["kind"] == "refused"
+        assert {:ok, _} = Ecto.UUID.cast(body["request_id"])
+      else
+        assert body["id"] == "card-id"
+        assert body["state"] == "pending"
+      end
+
+      assert_receive {:DOWN, ^ref, :process, ^worker, :normal}
+    end
+  end
+
+  test "empty environment reports token_missing with a listening scratch board" do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, {_, port}} = :inet.sockname(listener)
+    on_exit(fn -> :gen_tcp.close(listener) end)
+
+    {output, 0} =
+      System.cmd(
+        "env",
+        [
+          "-i",
+          "HOME=#{System.user_home!()}",
+          "PATH=#{System.get_env("PATH")}",
+          "FOREMAN_URL=http://127.0.0.1:#{port}",
+          Path.expand("foreman"),
+          "show",
+          "s-1",
+          "--overlay",
+          "--json"
+        ],
+        stderr_to_stdout: true
+      )
+
+    assert %{"kind" => "token_missing", "message" => message, "hint" => "zsh -i -c 'foreman ...'"} =
+             Jason.decode!(output)
+
+    assert message == "FOREMAN_TOKEN_FILE is unset or unreadable; command was not queued"
+    assert {:error, :timeout} = :gen_tcp.accept(listener, 0)
+  end
+
   test "every CLI write verb reaches the API, including drafts and cross-repo links" do
     # Run outside any checkout: this repo now has tickets/, which would route ticket verbs to files.
     outside = Path.join(System.tmp_dir!(), "cli-outside-#{System.unique_integer([:positive])}")
@@ -243,7 +331,11 @@ defmodule Foreman.CLITransportTest do
 
     assert status == 0
     body = Jason.decode!(output)
-    assert body["warning"] =~ "event spooled"
+    assert body["kind"] == "token_missing"
+
+    assert body["warning"] ==
+             "FOREMAN_TOKEN_FILE is unset or unreadable; command queued for replay"
+
     uuid = Ecto.UUID.dump!(body["request_id"])
 
     Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fn ->
@@ -264,12 +356,12 @@ defmodule Foreman.CLITransportTest do
     id
   end
 
-  test "built escript survives a failed linked Postgres connection" do
+  test "built escript survives a failed linked Postgres connection", %{token: token} do
     {output, status} =
       System.cmd(Path.expand("foreman"), ["progress", "s-1", "offline", "--json"],
         env: [
           {"FOREMAN_URL", "http://127.0.0.1:1"},
-          {"FOREMAN_TOKEN_FILE", "/does-not-exist"},
+          {"FOREMAN_TOKEN_FILE", token},
           {"PGHOST", "127.0.0.1"},
           {"PGPORT", "1"},
           {"FOREMAN_DATABASE_URL", nil},
@@ -306,7 +398,10 @@ defmodule Foreman.CLITransportTest do
                ) == 0
       end)
 
-    assert Jason.decode!(output)["warning"] =~ "event not saved"
+    assert Jason.decode!(output)["kind"] == "token_missing"
+
+    assert Jason.decode!(output)["warning"] ==
+             "FOREMAN_TOKEN_FILE is unset or unreadable; command was not queued"
   end
 
   test "a session_waiting ask is never spooled when foreman is unavailable" do

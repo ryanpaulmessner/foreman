@@ -100,6 +100,9 @@ defmodule ForemanWeb.SessionsLiveTest do
 
   test "note delivers once through the terminal boundary and reports its count", %{conn: conn} do
     agent_session(kind: "main_coordinator", harness: "claude", name: "main", pane_id: "%1")
+    |> Ecto.Changeset.change(state: "idle")
+    |> Foreman.Repo.update!()
+
     parent = self()
 
     runner = fn "tmux", args, _ ->
@@ -118,24 +121,24 @@ defmodule ForemanWeb.SessionsLiveTest do
       end
     end
 
-    Application.put_env(:foreman, :session_tree_tmux, runner: runner, key_delay: 0)
+    Application.put_env(:foreman, :session_tree_tmux,
+      runner: Foreman.TestPromptBox.wrap(runner),
+      key_delay: 0,
+      chunk_delay: 0
+    )
+
     {:ok, view, _} = live(conn, "/sessions")
     view |> element("#note-coordinators") |> render_click()
     view |> form("#coordinator-note-form", note: %{text: "Check reports"}) |> render_submit()
     assert has_element?(view, "#note-result", "Sent to 1 coordinator.")
 
-    assert_receive {:keys,
-                    [
-                      "-N",
-                      "-L",
-                      _,
-                      "send-keys",
-                      "-t",
-                      "%1",
-                      "-l",
-                      "--",
-                      "[foreman note from board] Check reports"
-                    ]}
+    chunks =
+      for _ <- 1..2 do
+        assert_receive {:keys, ["-N", "-L", _, "send-keys", "-t", "%1", "-l", "--", text]}
+        text
+      end
+
+    assert Enum.join(chunks) == "[foreman note from board] Check reports"
 
     assert_receive {:keys, ["-N", "-L", _, "send-keys", "-t", "%1", "Enter"]}
     refute_receive {:keys, _}

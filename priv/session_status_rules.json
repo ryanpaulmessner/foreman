@@ -1,5 +1,23 @@
 [
   {
+    "id": "working",
+    "claude_code_version": "2.1.335",
+    "state": "working",
+    "kind": null,
+    "region": {"prompt_footer": true},
+    "must_match": ["(?:^| · )esc to interrupt(?: · |\\s*$)"],
+    "must_not_match": []
+  },
+  {
+    "id": "working_spinner",
+    "claude_code_version": "2.1.335",
+    "state": "working",
+    "kind": null,
+    "region": {"above_prompt": 4},
+    "must_match": ["(?m)^\\s*[·✢✳✶✻✽] .+… \\((?:\\d+[hms]\\s*)+(?: · [^\\n]*)?\\)\\s*$"],
+    "must_not_match": []
+  },
+  {
     "id": "tool_permission",
     "claude_code_version": "2.1.335",
     "state": "waiting",
@@ -27,7 +45,7 @@
       "(?m)^\\s*❯ \\d+\\. .+",
       "(?m)^\\s*(?:❯ )?\\d+\\. Yes\\s*$",
       "(?m)^\\s*(?:❯ )?\\d+\\. No\\s*$",
-      "Esc to cancel · Tab to amend\\s*\\z"
+      "Esc to cancel · Tab to amend(?: · ctrl\\+x r to report unwanted prompt)?\\s*\\z"
     ],
     "must_not_match": ["(?m)^❯\\s*$"]
   },

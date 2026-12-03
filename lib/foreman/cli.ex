@@ -93,6 +93,12 @@ defmodule Foreman.CLI do
 
   def run(args, opts \\ []) do
     cond do
+      "--help" in Enum.take_while(args, &(&1 != "--")) ->
+        Foreman.CLIHelp.run(help_command(args))
+
+      List.first(args) == "help" ->
+        Foreman.CLIHelp.run(tl(args))
+
       Enum.take(args, 2) == ["session", "explain"] ->
         Foreman.SessionExplainCLI.run(Enum.drop(args, 2))
 
@@ -118,6 +124,15 @@ defmodule Foreman.CLI do
     _ -> warn(args, "foreman unavailable; agent may continue")
   catch
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
+  end
+
+  defp help_command(args) do
+    args = List.delete(args, "--help")
+
+    Foreman.CLIHelp.commands()
+    |> Enum.map(fn {name, _, _, _} -> String.split(name) end)
+    |> Enum.filter(&(Enum.take(args, length(&1)) == &1))
+    |> Enum.max_by(&length/1, fn -> Enum.take(args, 1) end)
   end
 
   defp session_hook([event, id | args], opts) do
@@ -165,8 +180,9 @@ defmodule Foreman.CLI do
 
         {code, body} =
           if request["action"] == "wait" do
-            deadline = wait_now(opts) + request["timeout"] * 1_000
-            wait(request, opts, deadline)
+            started_at = wait_now(opts)
+            deadline = started_at + request["timeout"] * 1_000
+            wait(request, opts, deadline, :waiting, nil, %{started_at: started_at})
           else
             Foreman.CLITransport.deliver(request, opts)
           end
@@ -174,7 +190,15 @@ defmodule Foreman.CLI do
         if "--json" not in args, do: diagnostics(body)
 
         cond do
-          not json? and body["kind"] in ["queued", "unknown", "not_saved"] ->
+          not json? and is_binary(body["request_id"]) and
+              body["kind"] in [
+                "queued",
+                "unknown",
+                "not_saved",
+                "token_missing",
+                "token_rejected",
+                "too_large"
+              ] ->
             IO.puts(body["request_id"])
 
           request["action"] == "session_capture" and code == 0 and is_nil(body["warning"]) ->
@@ -187,14 +211,25 @@ defmodule Foreman.CLI do
             IO.puts(body["id"])
 
           true ->
-            IO.puts(format(body))
+            output = format(body)
+
+            if request["action"] in ["ask", "ask_update"] and is_binary(body["request_id"]) and
+                 not String.contains?(output, body["request_id"]),
+               do: IO.puts(body["request_id"])
+
+            IO.puts(output)
         end
 
         # Accepted without a known session (Decision 5): stdout stays the request ID.
         if request["action"] == "ask" and is_binary(body["session_warning"]),
           do: IO.puts(:stderr, body["session_warning"])
 
-        if request["action"] in ["ask", "wait"], do: 0, else: code
+        cond do
+          request["action"] == "wait" -> result_code(body, code)
+          Foreman.CLITransport.confirmed?(request) -> result_code(body, code)
+          request["action"] == "ask" -> 0
+          true -> code
+        end
 
       {:error, message} when is_binary(message) ->
         warn(args, message)
@@ -203,12 +238,13 @@ defmodule Foreman.CLI do
         warn(args, "usage: foreman <verb> <id> [options]; see docs/sessions/bb-cli.md")
     end
   rescue
+    File.Error -> warn(args, "usage: cannot read the input file; check the path")
     _ -> warn(args, "foreman unavailable; agent may continue")
   catch
     :exit, _ -> warn(args, "foreman unavailable; agent may continue")
   end
 
-  defp wait(request, opts, deadline, state \\ :waiting, snapshot \\ nil, timing \\ %{}) do
+  defp wait(request, opts, deadline, state, snapshot, timing) do
     body = poll_wait(request, opts)
     timing = Map.put(timing, :now, wait_now(opts))
     {next, effects} = Foreman.RequestWait.step(state, {:response, body}, timing)
@@ -225,31 +261,52 @@ defmodule Foreman.CLI do
 
     if {:recover, :available} in effects, do: IO.puts(:stderr, "wait polling recovered")
 
+    if {:warn, :not_found_yet} in effects,
+      do: IO.puts(:stderr, "not_found_yet: request has not reached the board; polling")
+
     snapshot = if Foreman.RequestWait.snapshot?(nil, body), do: body, else: snapshot
 
     case {next, effects} do
       {:finished, _} ->
         {0, body}
 
-      {state, _} when state in [:waiting, :retrying] ->
+      {state, _} when state in [:waiting, :retrying, :not_found_yet] ->
         remaining = deadline - wait_now(opts)
 
         if remaining <= 0 do
-          {:finished, _} = Foreman.RequestWait.step(state, :timeout, %{})
-          {0, wait_timeout(request, snapshot || body)}
+          finish_wait(request, snapshot || body, state, timing, opts)
         else
           receive do
           after
             min(remaining, Keyword.get(opts, :poll_interval, 500)) ->
               if wait_now(opts) >= deadline do
-                {:finished, _} = Foreman.RequestWait.step(state, :timeout, %{})
-                {0, wait_timeout(request, snapshot || body)}
+                finish_wait(request, snapshot || body, state, timing, opts)
               else
                 wait(request, opts, deadline, state, snapshot, timing)
               end
           end
         end
     end
+  end
+
+  defp result_code(body, fallback) do
+    Map.get(
+      %{
+        "saved" => 0,
+        "queued" => 0,
+        "usage" => 2,
+        "out_of_order" => 3,
+        "refused" => 4,
+        "unknown" => 5,
+        "not_saved" => 6,
+        "token_missing" => 7,
+        "token_rejected" => 7,
+        "too_large" => 8,
+        "unavailable" => 10
+      },
+      body["kind"],
+      fallback
+    )
   end
 
   defp wait_now(opts),
@@ -266,8 +323,7 @@ defmodule Foreman.CLI do
           else: body
       end)
 
-    Enum.find(bodies, &Foreman.RequestWait.missing?(nil, &1)) ||
-      Enum.find(bodies, &Foreman.RequestWait.resolved?(nil, &1)) ||
+    Enum.find(bodies, &Foreman.RequestWait.resolved?(nil, &1)) ||
       Enum.find(bodies, &(not Foreman.RequestWait.snapshot?(nil, &1))) || hd(bodies)
   end
 
@@ -276,8 +332,38 @@ defmodule Foreman.CLI do
     body
   end
 
-  defp wait_timeout(%{"ids" => ids}, body), do: Map.put(body, "ids", ids)
-  defp wait_timeout(_request, body), do: body
+  defp finish_wait(request, body, state, timing, opts) do
+    timing = Map.put(timing, :now, wait_now(opts))
+    {:finished, effects} = Foreman.RequestWait.step(state, {:timeout, body}, timing)
+
+    if {:reply, :result} in effects,
+      do: {4, body},
+      else: wait_timeout(request, body)
+  end
+
+  defp wait_timeout(request, body) do
+    body = if request["ids"], do: Map.put(body, "ids", request["ids"]), else: body
+
+    cond do
+      Foreman.RequestWait.snapshot?(nil, body) ->
+        {9, body}
+
+      Foreman.RequestWait.missing?(nil, body) ->
+        message = "request has not reached the board yet"
+
+        {9,
+         Map.merge(body, %{
+           "kind" => "not_found_yet",
+           "error" => "not_found_yet",
+           "message" => message,
+           "warning" => message,
+           "hint" => "foreman wait #{request["id"] || "--any " <> Enum.join(request["ids"], " ")}"
+         })}
+
+      true ->
+        {result_code(body, 10), body}
+    end
+  end
 
   defp diagnostics(%{"kind" => "saved"}), do: :ok
   defp diagnostics(body) when not is_map_key(body, "kind"), do: :ok
@@ -300,7 +386,12 @@ defmodule Foreman.CLI do
       IO.puts(:stderr, "hint: foreman help")
     end
 
-    0
+    {_, positional, _} = OptionParser.parse(args, strict: @switches)
+
+    if List.first(positional) in ["ask", "withdraw", "card-reply", "answer", "epic", "wait"] and
+         Enum.take(positional, 2) != ["ask", "session_waiting"],
+       do: result_code(%{"kind" => kind}, 0),
+       else: 0
   end
 
   defp format(%{"id" => id, "url" => url}),

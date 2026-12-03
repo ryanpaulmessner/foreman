@@ -230,7 +230,7 @@ defmodule Foreman.RequestAPITest do
 
     assert request.facts["options"] == ["A", "B"]
     assert request.session == "build"
-    output = capture_io(fn -> assert CLI.run(["wait", id, "--timeout", "0"], opts) == 0 end)
+    output = capture_io(fn -> assert CLI.run(["wait", id, "--timeout", "0"], opts) == 9 end)
     assert Jason.decode!(output)["state"] == "pending"
     Requests.resolve(id, :decline, %{"note" => "Later"})
     output = capture_io(fn -> assert CLI.run(["wait", id], opts) == 0 end)
@@ -408,16 +408,16 @@ defmodule Foreman.RequestAPITest do
     assert Requests.pending_count() == 1
   end
 
-  test "ask refusals and wait usage errors always exit zero" do
+  test "ask refusals exit four and wait usage errors exit two" do
     opts = [req_options: [plug: {Req.Test, __MODULE__}]]
 
     output =
       capture_io(fn ->
-        assert CLI.run(["ask", "push", "s-1", "--project", "sample", "--json"], opts) == 0
+        assert CLI.run(["ask", "push", "s-1", "--project", "sample", "--json"], opts) == 4
       end)
 
     assert Jason.decode!(output)["warning"] =~ "not_committed"
-    output = capture_io(fn -> assert CLI.run(["wait", "bad", "--timeout", "-1"], opts) == 0 end)
+    output = capture_io(fn -> assert CLI.run(["wait", "bad", "--timeout", "-1"], opts) == 2 end)
     assert Jason.decode!(output)["warning"] =~ "usage"
     assert Requests.pending_count() == 0
   end
@@ -508,7 +508,7 @@ defmodule Foreman.RequestAPITest do
         capture_io(fn ->
           assert CLI.run(["wait", "--any", "a", "b", "--timeout", "0"],
                    req_options: [plug: {Req.Test, __MODULE__}]
-                 ) == 0
+                 ) == 9
         end)
 
       assert Jason.decode!(output) == %{
@@ -519,7 +519,7 @@ defmodule Foreman.RequestAPITest do
     end
   end
 
-  test "wait --any reports an unknown id even when another request is resolved" do
+  test "wait --any returns a resolved request despite an unknown id" do
     Req.Test.expect(__MODULE__, fn conn -> Req.Test.json(conn, %{id: "a", state: "answered"}) end)
 
     Req.Test.expect(__MODULE__, fn conn ->
@@ -536,11 +536,10 @@ defmodule Foreman.RequestAPITest do
                    ) == 0
           end)
 
-        assert %{"id" => "missing", "ids" => ["a", "missing"], "error" => "not_found"} =
-                 Jason.decode!(output)
+        assert %{"id" => "a", "state" => "answered"} = Jason.decode!(output)
       end)
 
-    assert warning == "error: foreman refused command: not_found\nhint: foreman help\n"
+    assert warning == ""
   end
 
   test "wait --any retains the snapshot through an outage until the deadline" do
@@ -556,7 +555,7 @@ defmodule Foreman.RequestAPITest do
             assert CLI.run(["wait", "--any", "a", "b", "--timeout", "1"],
                      poll_interval: 100,
                      req_options: [plug: {Req.Test, __MODULE__}]
-                   ) == 0
+                   ) == 9
           end)
 
         assert Jason.decode!(output) == %{
@@ -578,7 +577,7 @@ defmodule Foreman.RequestAPITest do
         capture_io(fn ->
           assert CLI.run(["wait", "--any", "a", "b", "--timeout", "0"],
                    req_options: [plug: {Req.Test, __MODULE__}]
-                 ) == 0
+                 ) == 10
         end)
 
       assert Jason.decode!(output) == %{
@@ -795,7 +794,7 @@ defmodule Foreman.RequestAPITest do
     output =
       capture_io(fn ->
         capture_io(:stderr, fn ->
-          assert CLI.run(["wait", request.id, "--timeout", "0"], url: "http://127.0.0.1:1") == 0
+          assert CLI.run(["wait", request.id, "--timeout", "0"], url: "http://127.0.0.1:1") == 10
         end)
       end)
 

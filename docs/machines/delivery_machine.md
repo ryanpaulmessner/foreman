@@ -10,11 +10,20 @@ stateDiagram-v2
     sending --> finished: refused / reply(refused)
     sending --> finished: not_queued / reply(unavailable)
     sending --> spooling_not_reached: not_sent / persist(request)
+    sending --> spooling_rejected: rejected / persist(request)
+    sending --> confirming: timed_out [confirmed?] / confirm(request)
     sending --> spooling_after_timeout: timed_out / persist(request)
+    confirming --> finished: accepted / reply(saved)
+    confirming --> finished: refused / reply(refused)
+    confirming --> finished: conflict / reply(out_of_order)
+    confirming --> spooling_rejected: rejected / persist(request)
+    confirming --> spooling_after_timeout: budget_ended / persist(request)
     spooling_not_reached --> finished: saved / reply(queued)
     spooling_not_reached --> finished: failed / reply(not_saved)
     spooling_after_timeout --> finished: saved / reply(unknown)
     spooling_after_timeout --> finished: failed / reply(unknown)
+    spooling_rejected --> finished: saved / reply(queued)
+    spooling_rejected --> finished: failed / reply(not_saved)
 ```
 
 | state | event | result | effects |
@@ -22,32 +31,61 @@ stateDiagram-v2
 | sending | accepted | -> finished | reply(saved) |
 | sending | conflict | -> finished | reply(out_of_order) |
 | sending | refused | -> finished | reply(refused) |
+| sending | rejected | -> spooling_rejected | persist(request) |
 | sending | not_queued | -> finished | reply(unavailable) |
 | sending | not_sent | -> spooling_not_reached | persist(request) |
+| sending | timed_out [confirmed?] | -> confirming | confirm(request) |
 | sending | timed_out | -> spooling_after_timeout | persist(request) |
+| sending | budget_ended | invalid |  |
 | sending | saved | invalid |  |
 | sending | failed | invalid |  |
+| confirming | accepted | -> finished | reply(saved) |
+| confirming | conflict | -> finished | reply(out_of_order) |
+| confirming | refused | -> finished | reply(refused) |
+| confirming | rejected | -> spooling_rejected | persist(request) |
+| confirming | not_queued | invalid |  |
+| confirming | not_sent | invalid |  |
+| confirming | timed_out | invalid |  |
+| confirming | budget_ended | -> spooling_after_timeout | persist(request) |
+| confirming | saved | invalid |  |
+| confirming | failed | invalid |  |
 | spooling_not_reached | accepted | invalid |  |
 | spooling_not_reached | conflict | invalid |  |
 | spooling_not_reached | refused | invalid |  |
+| spooling_not_reached | rejected | invalid |  |
 | spooling_not_reached | not_queued | invalid |  |
 | spooling_not_reached | not_sent | invalid |  |
 | spooling_not_reached | timed_out | invalid |  |
+| spooling_not_reached | budget_ended | invalid |  |
 | spooling_not_reached | saved | -> finished | reply(queued) |
 | spooling_not_reached | failed | -> finished | reply(not_saved) |
 | spooling_after_timeout | accepted | invalid |  |
 | spooling_after_timeout | conflict | invalid |  |
 | spooling_after_timeout | refused | invalid |  |
+| spooling_after_timeout | rejected | invalid |  |
 | spooling_after_timeout | not_queued | invalid |  |
 | spooling_after_timeout | not_sent | invalid |  |
 | spooling_after_timeout | timed_out | invalid |  |
+| spooling_after_timeout | budget_ended | invalid |  |
 | spooling_after_timeout | saved | -> finished | reply(unknown) |
 | spooling_after_timeout | failed | -> finished | reply(unknown) |
+| spooling_rejected | accepted | invalid |  |
+| spooling_rejected | conflict | invalid |  |
+| spooling_rejected | refused | invalid |  |
+| spooling_rejected | rejected | invalid |  |
+| spooling_rejected | not_queued | invalid |  |
+| spooling_rejected | not_sent | invalid |  |
+| spooling_rejected | timed_out | invalid |  |
+| spooling_rejected | budget_ended | invalid |  |
+| spooling_rejected | saved | -> finished | reply(queued) |
+| spooling_rejected | failed | -> finished | reply(not_saved) |
 | finished | accepted | invalid |  |
 | finished | conflict | invalid |  |
 | finished | refused | invalid |  |
+| finished | rejected | invalid |  |
 | finished | not_queued | invalid |  |
 | finished | not_sent | invalid |  |
 | finished | timed_out | invalid |  |
+| finished | budget_ended | invalid |  |
 | finished | saved | invalid |  |
 | finished | failed | invalid |  |

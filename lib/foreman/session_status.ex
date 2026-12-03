@@ -19,7 +19,7 @@ defmodule Foreman.SessionStatus do
   @type result :: %{
           status: status(),
           kind: kind(),
-          signal: :report | :title | :rule | :activity,
+          signal: :report | :title | :rule | :screen | :activity,
           rule_id: String.t() | nil,
           matched_lines: [String.t()]
         }
@@ -49,8 +49,8 @@ defmodule Foreman.SessionStatus do
 
       claude? ->
         Foreman.SessionStatusRules.match(input.screen) ||
-          if(String.starts_with?(input.title, "✳ "),
-            do: result(:idle, :title),
+          if(Foreman.SessionStatusRules.prompt_box?(input.screen),
+            do: result(:idle, :screen),
             else: activity(input)
           )
 

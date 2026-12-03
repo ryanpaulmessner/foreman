@@ -4,6 +4,13 @@ defmodule Foreman.SessionRegistry do
   alias Foreman.Repo
 
   def reconcile(opts \\ []) do
+    case reconcile(%{}, opts) do
+      {:ok, _history} -> :ok
+      error -> error
+    end
+  end
+
+  def reconcile(history, opts) do
     rows =
       Repo.all(
         from s in "sessions",
@@ -15,8 +22,7 @@ defmodule Foreman.SessionRegistry do
 
     with {:ok, panes} <- Foreman.SessionTargets.list(opts) do
       Foreman.AgentSessions.end_missing(agents, panes)
-      # The same listing drives working and idle: no further tmux call (Decision 7).
-      Foreman.AgentSessions.observe_panes(agents, panes, opts)
+      history = Foreman.AgentSessions.observe_panes(agents, panes, history, opts)
 
       for row <- rows, not Foreman.SessionTargets.present?(panes, row.window) do
         {:ended, [save: :ended_at]} = Foreman.ExternalSession.step(:running, :pane_gone, %{})
@@ -31,7 +37,7 @@ defmodule Foreman.SessionRegistry do
         )
       end
 
-      :ok
+      {:ok, history}
     end
   end
 

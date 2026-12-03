@@ -79,7 +79,8 @@ defmodule Foreman.SessionExplainCLITest do
   for {file, status, kind, signal, order, rule} <- [
         {"bash_permission", :waiting, :permission, :rule, 3, "bash_permission"},
         {"question", :waiting, :question, :rule, 3, "question"},
-        {"quoted_idle", :idle, nil, :title, 4, nil}
+        {"quoted_idle", :idle, nil, :screen, 4, nil},
+        {"working_spinner", :working, nil, :rule, 2, "working"}
       ] do
     test "text and JSON explain #{file} the same way as the pure decision" do
       file = Path.join(@screens, unquote(file) <> ".txt")
