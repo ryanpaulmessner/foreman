@@ -70,17 +70,35 @@ export const PeekOutput = {
     this.onVisibility = () => this.pushEvent("peek-visibility", {visible: document.visibilityState === "visible"})
     document.addEventListener("visibilitychange", this.onVisibility)
     this.onVisibility()
-    this.pin()
+    this.atEnd = true
+    this.resize = new ResizeObserver(() => this.fit())
+    this.resize.observe(this.el)
+    this.resize.observe(this.el.querySelector("header"))
+    this.fit()
   },
   reconnected() { this.onVisibility() },
   beforeUpdate() {
     const body = this.el.querySelector("#peek-output-body")
     this.atEnd = !body || body.scrollHeight - body.scrollTop - body.clientHeight < 24
   },
-  updated() { if (this.atEnd) this.pin() },
-  pin() {
+  updated() { this.fit() },
+  fit() {
     const body = this.el.querySelector("#peek-output-body")
-    if (body) body.scrollTop = body.scrollHeight
+    if (!body) return
+    const output = this.el.querySelector("#peek-output")
+    const head = output.querySelector(".bb-term-head")
+    const style = getComputedStyle(body)
+    const line = parseFloat(style.lineHeight)
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+    const outputStyle = getComputedStyle(output)
+    const available = output.clientHeight - parseFloat(outputStyle.paddingTop) -
+      parseFloat(outputStyle.paddingBottom) - (head?.getBoundingClientRect().height || 0)
+    // A whole number of lines keeps the first visible line intact at the bottom.
+    body.style.height = `${Math.max(0, Math.floor((available - padding) / line)) * line + padding}px`
+    if (this.atEnd) body.scrollTop = body.scrollHeight
   },
-  destroyed() { document.removeEventListener("visibilitychange", this.onVisibility) }
+  destroyed() {
+    this.resize.disconnect()
+    document.removeEventListener("visibilitychange", this.onVisibility)
+  }
 }

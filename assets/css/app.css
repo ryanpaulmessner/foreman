@@ -104,9 +104,22 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-wait .bb-peek-button { position: absolute; right: 8px; top: 8px; }
 .bb-peek-backdrop { position: fixed; inset: 0; z-index: 40; background: light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .35)); }
 .bb-peek-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: min(720px, calc(100vw - 240px)); background: var(--background-base); border-left: 1px solid var(--border-base); box-shadow: -12px 0 40px rgb(0 0 0 / .16); overflow: hidden; }
+.bb-peek-panel:focus { outline: none; }
 .bb-peek-panel > div { height: 100%; }
-.bb-peek-panel .bb-term { max-height: none; border-radius: 0; border: 0; }
-.bb-peek-panel .bb-term-body { flex: 1; min-height: 0; overscroll-behavior: contain; }
+.bb-peek-header { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; padding: 14px 16px; border-bottom: 1px solid var(--border-base); }
+.bb-peek-header > span { display: contents; }
+.bb-peek-header > span > span:first-child { grid-column: 1; grid-row: 1; }
+.bb-peek-header > span > span:last-child:not(:first-child), .bb-peek-status { grid-column: 1 / -1; grid-row: 2; }
+.bb-peek-feedback { grid-column: 1 / -1; }
+.bb-peek-identity { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.bb-peek-identity > span { overflow-wrap: anywhere; }
+.bb-peek-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 8px; }
+.bb-peek-panel .bb-term { max-height: none; border-radius: 0; border: 0; padding: 10px 0; }
+.bb-peek-panel .bb-term-body { flex: none; min-height: 0; padding: 0 12px; line-height: 18px; overscroll-behavior: contain; }
+@media (max-width: 900px) {
+  .bb-peek-header { grid-template-columns: auto minmax(0, 1fr); }
+  .bb-peek-actions { grid-column: 1 / -1; grid-row: 3; }
+}
 body:has(.bb-peek-panel) { overflow: hidden; }
 @media (max-width: 900px) { .bb-peek-panel { width: calc(100vw - 240px); } }
 @media (max-width: 767px) { .bb-peek-panel { width: 100%; } }

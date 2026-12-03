@@ -37,6 +37,41 @@ defmodule ForemanWeb.PeekLiveTest do
     refute_receive {:capture, _}, 2_100
   end
 
+  test "the compact header has named controls and build context", %{conn: conn} do
+    parent = agent_session(name: "coordinator", kind: "main_coordinator")
+    row = agent_session(name: "build", parent_id: parent.id)
+    {:ok, view, _} = live_isolated(conn, ForemanWeb.PeekLive, session: %{"id" => row.id})
+    assert has_element?(view, "#peek-heading", "build")
+    assert has_element?(view, "#peek-context", "from coordinator")
+    assert has_element?(view, "#peek-close[aria-label='Close peek'][title='Close peek']")
+    assert has_element?(view, "#peek-open-page[href='/sessions/#{row.id}']")
+  end
+
+  test "a rule-made waiting card offers its source session's peek", %{conn: conn} do
+    row = agent_session(pane_id: "%41", state: "waiting.permission")
+
+    card =
+      Foreman.Repo.insert!(%Foreman.Requests.Request{
+        repo_key: "sample",
+        bead_id: "s-1",
+        kind: "session_waiting",
+        actor: "system",
+        state: "pending",
+        agent_session_id: row.id,
+        facts: %{
+          "source" => "rule",
+          "question" => "Permission needed",
+          "state" => "waiting.permission"
+        }
+      })
+
+    {:ok, view, _} = live(conn, "/needs-you?card=#{card.id}")
+    assert has_element?(view, "#card-source-#{card.id}-link[data-peek-id='#{row.id}']")
+    render_hook(view, "panels", %{event: "peek", id: row.id})
+    child = find_live_child(view, "peek-session-#{row.id}")
+    assert has_element?(child, "#peek-heading", row.name)
+  end
+
   test "a saved screen is rendered with its capture time", %{conn: conn} do
     row = agent_session(state: "ended", ended_at: DateTime.utc_now())
     {:ok, _} = Foreman.SessionCaptures.save(row.id, "saved screen", :poll, DateTime.utc_now())
@@ -103,6 +138,19 @@ defmodule ForemanWeb.PeekLiveTest do
       render_patch(view, path)
       refute has_element?(view, "#peek-panel")
     end
+  end
+
+  test "pinned sessions offer distinct Peek controls in tree and grid", %{conn: conn} do
+    row = agent_session(name: "pinned")
+    Foreman.AgentSessions.pin(row.id)
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#pinned-peek-#{row.id}")
+    assert has_element?(view, "#pinned-pin-#{row.id}")
+    assert has_element?(view, "#peek-#{row.id}")
+    render_click(view, "sessions-view", %{view: "grid"})
+    assert has_element?(view, "#pinned-grid-peek-#{row.id}")
+    assert has_element?(view, "#pinned-grid-pin-#{row.id}")
+    assert has_element?(view, "#grid-peek-#{row.id}")
   end
 
   test "tree and grid offer Peek, including ended sessions", %{conn: conn} do

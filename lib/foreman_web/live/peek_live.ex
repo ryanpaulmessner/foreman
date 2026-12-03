@@ -3,6 +3,7 @@ defmodule ForemanWeb.PeekLive do
   use ForemanWeb, :live_view
   alias Foreman.{AgentSessions, SessionCaptures, SessionControls}
   alias ForemanWeb.{AnsiHtml, PaneReader, SessionState}
+  alias Fluxon.Components.Button
   import ForemanWeb.TicketDetail, only: [timestamp: 1]
 
   def mount(_, %{"id" => id}, socket) do
@@ -113,44 +114,60 @@ defmodule ForemanWeb.PeekLive do
 
     ~H"""
     <div id="peek-reader" phx-hook="PeekOutput" class="h-full flex flex-col min-w-0">
-      <header class="p-5 border-b border-base space-y-3">
+      <header class="bb-peek-header">
         <%= if @row do %>
-          <SessionState.badge id="peek-state" view={@state} />
-          <h2 id="peek-heading" class="font-mono font-semibold break-words">{@row.name}</h2>
-          <p class="text-xs text-foreground-softer">
-            {@kind}<span :if={@row.kind == "build" && @parent}> · from {@parent.name}</span>
-          </p>
-          <p :if={@row.ended_at} id="peek-ended">
+          <SessionState.badge
+            id="peek-state"
+            view={if @row.ended_at, do: %{@state | second: nil}, else: @state}
+          />
+          <div class="bb-peek-identity">
+            <h2 id="peek-heading" class="font-mono font-semibold truncate" title={@row.name}>
+              {@row.name}
+            </h2>
+            <span id="peek-context" class="text-xs text-foreground-softer">
+              {@kind}<span :if={@row.kind == "build" && @parent}> · from {@parent.name}</span>
+            </span>
+          </div>
+          <p :if={@row.ended_at} id="peek-ended" class="bb-peek-status text-xs text-foreground-softer">
             {if @row.state == "parked", do: "Parked", else: "Ended"}
             <.timestamp at={@row.ended_at} />{@end_reason}
           </p>
         <% else %>
           <h2 id="peek-heading">This session is not on the board.</h2>
         <% end %>
-        <div class="flex flex-wrap items-center gap-3 text-xs">
-          <.link :if={@row} id="peek-open-page" navigate={"/sessions/#{@row.id}"} class="bb-tbtn">
+        <div class="bb-peek-actions">
+          <Button.button
+            :if={@row}
+            id="peek-open-page"
+            navigate={"/sessions/#{@row.id}"}
+            size="sm"
+            variant="outline"
+          >
             Open page
-          </.link>
-          <button
+          </Button.button>
+          <Button.button
             :if={@row}
             id="peek-focus"
-            class="bb-tbtn"
+            size="sm"
+            variant="outline"
             disabled={@focus != :on}
             title={if is_tuple(@focus), do: elem(@focus, 1)}
             phx-click="focus"
           >
             Focus terminal
-          </button>
+          </Button.button>
           <button
             id="peek-close"
-            class="bb-tbtn"
+            class="bb-iconbtn"
             type="button"
+            title="Close peek"
+            aria-label="Close peek"
             phx-click={JS.dispatch("foreman:panels", detail: %{event: "close"})}
           >
-            Close
+            <.icon name="hero-x-mark" class="size-4" />
           </button>
         </div>
-        <p :if={@focus_result} id="peek-focus-result" role="status" class="text-xs">
+        <p :if={@focus_result} id="peek-focus-result" role="status" class="bb-peek-feedback text-xs">
           {@focus_result}
         </p>
       </header>
