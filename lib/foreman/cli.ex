@@ -174,7 +174,15 @@ defmodule Foreman.CLI do
         if "--json" not in args, do: diagnostics(body)
 
         cond do
-          not json? and body["kind"] in ["queued", "unknown", "not_saved"] ->
+          not json? and is_binary(body["request_id"]) and
+              body["kind"] in [
+                "queued",
+                "unknown",
+                "not_saved",
+                "token_missing",
+                "token_rejected",
+                "too_large"
+              ] ->
             IO.puts(body["request_id"])
 
           request["action"] == "session_capture" and code == 0 and is_nil(body["warning"]) ->

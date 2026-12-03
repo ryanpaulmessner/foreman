@@ -44,8 +44,67 @@ defmodule Foreman.CLIResultsTest do
     Req.Test.stub(__MODULE__, fn _ -> flunk("missing token sent HTTP") end)
     request = request()
 
-    assert {0, %{"kind" => "queued"}} =
-             CLITransport.deliver(request, options(fn ^request -> :ok end))
+    parent = self()
+
+    assert {0, body} =
+             CLITransport.deliver(
+               request,
+               options(fn value ->
+                 send(parent, {:spooled, value})
+                 :ok
+               end)
+             )
+
+    assert body["kind"] == "token_missing"
+
+    assert body["message"] ==
+             "FOREMAN_TOKEN_FILE is unset or unreadable; command queued for replay"
+
+    assert body["hint"] == "zsh -i -c 'foreman ...'"
+    assert_receive {:spooled, ^request}
+  end
+
+  test "401 is final and queues the original request" do
+    parent = self()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      send(parent, :sent)
+      Req.Test.json(Plug.Conn.put_status(conn, 401), %{"message" => "ignored"})
+    end)
+
+    request = request()
+
+    assert {0, body} =
+             CLITransport.deliver(
+               request,
+               options(fn value ->
+                 send(parent, {:spooled, value})
+                 :ok
+               end)
+             )
+
+    assert body["kind"] == "token_rejected"
+
+    assert body["message"] ==
+             "board rejected the token; stop and report; command queued for replay"
+
+    assert body["hint"] == "foreman help"
+    assert_receive {:spooled, ^request}
+    assert_receive :sent
+    refute_received :sent
+  end
+
+  test "413 gives too_large and queues the original request" do
+    request = request()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      Req.Test.json(Plug.Conn.put_status(conn, 413), %{})
+    end)
+
+    assert {0, body} = CLITransport.deliver(request, options(fn ^request -> :ok end))
+    assert body["kind"] == "too_large"
+    assert body["message"] == "command is too large; send less; command queued for replay"
+    assert body["hint"] == "foreman help"
   end
 
   test "board down and spool down is not_saved" do
@@ -302,6 +361,9 @@ defmodule Foreman.CLIResultsTest do
         {reply, spool, kind} <- [
           {{200, %{"state" => "answered"}}, :ok, "saved"},
           {{422, %{"error" => "refused"}}, :ok, "refused"},
+          {{401, %{}}, :ok, "token_rejected"},
+          {{403, %{}}, :error, "token_rejected"},
+          {{413, %{}}, :ok, "too_large"},
           {{409, %{"stage" => "queued", "allowed" => ["dispatch"]}}, :ok, "out_of_order"},
           {:econnrefused, :ok, "queued"},
           {:econnrefused, :error, "not_saved"},
