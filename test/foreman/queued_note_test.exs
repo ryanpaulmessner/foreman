@@ -1,71 +1,128 @@
 defmodule Foreman.QueuedNoteTest do
-  @moduledoc """
-  The queued-note machine (fm-9mm.23): a note for a busy coordinator waits, is claimed
-  only while its coordinator row is live, is typed at most once, and a stale attempt is
-  never retried.
-  """
   use ExUnit.Case, async: true
   alias Foreman.QueuedNote
+  @now ~U[2026-12-03 12:00:00Z]
 
-  @now ~U[2026-11-06 12:00:00Z]
-  defp tick(live, claimed_at \\ nil),
-    do: {:tick, %{now: @now, coordinator_live: live, claimed_at: claimed_at}}
-
-  test "a new note waits" do
-    assert QueuedNote.__fsm__(:initial) == :queued
+  test "an idle empty live target is claimed before typing" do
+    assert QueuedNote.step(:waiting, {:tick, %{live: true, ready: true}}, %{}) ==
+             {:typing, [save: :claim, type: :note]}
   end
 
-  test "a check claims a waiting note while its coordinator is live, and saves the claim before typing" do
-    assert QueuedNote.step(:queued, tick(true), %{}) == {:sending, [save: :claim, type: :note]}
+  test "a busy target or a nonempty box cannot be claimed" do
+    assert QueuedNote.step(:waiting, {:tick, %{live: true, ready: false}}, %{}) == {:waiting, []}
   end
 
-  test "a check leaves the note waiting while its coordinator has ended" do
-    assert QueuedNote.step(:queued, tick(false), %{}) == {:queued, []}
+  test "hold expiry wins over readiness" do
+    assert QueuedNote.step(
+             :waiting,
+             {:tick, %{now: @now, hold_until: @now, live: true, ready: true}},
+             %{}
+           ) == {:expired, [save: :expired]}
   end
 
-  test "typed text and Enter make the note sent" do
-    assert QueuedNote.step(:sending, :typed, %{}) == {:sent, [save: :sent]}
+  test "a waiting message can be cancelled" do
+    assert QueuedNote.step(:waiting, :withdraw, %{}) == {:cancelled, [save: :withdrawn]}
   end
 
-  test "a prompt that is not idle types nothing, so the note waits again" do
-    assert QueuedNote.step(:sending, :not_idle, %{}) == {:queued, [save: :release]}
+  test "ended targets terminate ordinary messages" do
+    for kind <- ~w(card_question message note_to_all cli_send) do
+      assert QueuedNote.step(:waiting, {:tick, %{live: false, kind: kind}}, %{}) ==
+               {:session_ended, [save: :session_ended]}
+    end
   end
 
-  test "tmux failing after typing began fails the note, never retried" do
-    assert QueuedNote.step(:sending, :typing_failed, %{}) == {:failed, [save: :failed]}
+  test "answer and relaunch notes wait for their coordinator to resume" do
+    for kind <- ~w(answer relaunch) do
+      assert QueuedNote.step(:waiting, {:tick, %{live: false, kind: kind}}, %{}) == {:waiting, []}
+    end
   end
 
-  test "an attempt older than the limit (the board stopped mid-send) fails, never retried" do
-    old = DateTime.add(@now, -QueuedNote.stale_after() - 1, :second)
-    assert QueuedNote.step(:sending, tick(true, old), %{}) == {:failed, [save: :lost]}
-
-    fresh = DateTime.add(@now, -1, :second)
-    assert QueuedNote.step(:sending, tick(true, fresh), %{}) == {:sending, []}
+  test "only refusal before any key returns an attempt to waiting" do
+    assert QueuedNote.step(:typing, :refused, %{}) == {:waiting, [save: :release]}
   end
 
-  test "you can stop a waiting note, not one being typed or done" do
-    assert QueuedNote.step(:queued, :withdraw, %{}) == {:withdrawn, [save: :withdrawn]}
-
-    for state <- [:sending, :sent, :failed, :withdrawn],
-        do: assert({:error, _} = QueuedNote.step(state, :withdraw, %{}))
+  test "Enter starts the after-Enter watch" do
+    assert QueuedNote.step(:typing, :entered, %{}) == {:entered, [save: :entered]}
   end
 
-  test "a done note ignores checks and refuses attempt results" do
-    for state <- [:sent, :failed, :withdrawn] do
-      assert QueuedNote.step(state, tick(true), %{}) == {state, []}
+  test "a mismatched or unreadable box ends not entered" do
+    assert QueuedNote.step(:typing, :not_entered, %{}) == {:not_entered, [save: :not_entered]}
+  end
 
-      for event <- [:typed, :not_idle, :typing_failed],
+  test "a typing error is terminal" do
+    assert QueuedNote.step(:typing, :failed_while_typing, %{}) ==
+             {:failed_while_typing, [save: :typing_failed]}
+  end
+
+  test "no result for sixty seconds is terminal" do
+    assert QueuedNote.step(
+             :typing,
+             {:tick, %{now: @now, claimed_at: DateTime.add(@now, -60)}},
+             %{}
+           ) == {:failed_while_typing, [save: :lost]}
+
+    assert QueuedNote.step(
+             :typing,
+             {:tick, %{now: @now, claimed_at: DateTime.add(@now, -59)}},
+             %{}
+           ) == {:typing, []}
+  end
+
+  test "an answered or closed card cancels its waiting question" do
+    assert QueuedNote.step(:waiting, {:tick, %{card_closed: true}}, %{}) ==
+             {:cancelled, [save: :card_closed]}
+  end
+
+  test "working within ten seconds means sent and started" do
+    assert QueuedNote.step(
+             :entered,
+             {:started, %{now: @now, entered_at: DateTime.add(@now, -10)}},
+             %{}
+           ) == {:sent_started, [save: :sent_started]}
+
+    assert QueuedNote.step(
+             :entered,
+             {:started, %{now: @now, entered_at: DateTime.add(@now, -11)}},
+             %{}
+           ) == {:entered, []}
+  end
+
+  test "ten seconds without working means sent but not started" do
+    assert QueuedNote.step(
+             :entered,
+             {:tick, %{now: @now, entered_at: DateTime.add(@now, -10)}},
+             %{}
+           ) == {:sent_not_started, [save: :sent_not_started]}
+  end
+
+  test "restart retains waiting and never replays typing or entered" do
+    assert QueuedNote.step(:waiting, :restart, %{}) == {:waiting, []}
+    assert QueuedNote.step(:typing, :restart, %{}) == {:failed_while_typing, [save: :lost]}
+
+    assert QueuedNote.step(:entered, :restart, %{}) ==
+             {:sent_not_started, [save: :sent_not_started]}
+  end
+
+  test "every terminal state rejects retyping and cancellation" do
+    for state <- [
+          :sent_started,
+          :sent_not_started,
+          :not_entered,
+          :expired,
+          :cancelled,
+          :session_ended,
+          :failed_while_typing
+        ] do
+      assert QueuedNote.step(state, {:tick, %{live: true, ready: true}}, %{}) == {state, []}
+      assert QueuedNote.step(state, :restart, %{}) == {state, []}
+
+      for event <- [:entered, :refused, :not_entered, :failed_while_typing, :withdraw],
           do: assert({:error, _} = QueuedNote.step(state, event, %{}))
     end
   end
 
-  test "attempt results are refused for a waiting note" do
-    for event <- [:typed, :not_idle, :typing_failed],
-        do: assert({:error, _} = QueuedNote.step(:queued, event, %{}))
-  end
-
-  test "load/1 reads a stored state and refuses an unknown one" do
-    assert QueuedNote.load("sending") == :sending
-    assert_raise ArgumentError, fn -> QueuedNote.load("lost") end
+  test "stored states load without creating atoms" do
+    assert QueuedNote.load("typing") == :typing
+    assert_raise ArgumentError, fn -> QueuedNote.load("unknown") end
   end
 end

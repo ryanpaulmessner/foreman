@@ -8,7 +8,7 @@ defmodule Foreman.GuardedContinueTest do
     runner = fn "tmux", args, _ ->
       cond do
         "capture-pane" in args ->
-          Agent.get_and_update(screen, fn [head | tail] -> {{head, 0}, tail} end)
+          Agent.get_and_update(screen, &next_frame/1)
 
         "send-keys" in args ->
           send(owner, {:keys, args})
@@ -64,7 +64,7 @@ defmodule Foreman.GuardedContinueTest do
     runner = fn "tmux", args, _ ->
       cond do
         "capture-pane" in args ->
-          Agent.get_and_update(state, fn [head | tail] -> {{head, 0}, tail} end)
+          Agent.get_and_update(state, &next_frame/1)
 
         "display-message" in args ->
           {"pi", 0}
@@ -175,7 +175,7 @@ defmodule Foreman.GuardedContinueTest do
           {"identity %1", 0}
 
         "capture-pane" in args ->
-          Agent.get_and_update(state, fn [head | tail] -> {{head, 0}, tail} end)
+          Agent.get_and_update(state, &next_frame/1)
 
         "send-keys" in args ->
           send(owner, {:keys, args})
@@ -185,6 +185,8 @@ defmodule Foreman.GuardedContinueTest do
 
     [runner: runner, socket: "scratch", key_delay: 0]
   end
+
+  defp next_frame([head | tail]), do: {{head, 0}, if(tail == [], do: [head], else: tail)}
 
   defp styled(text), do: "\e[0m───\n❯ #{text}\n───"
   defp box(text), do: "───\n#{text}\n───\nfooter"

@@ -225,6 +225,31 @@ defmodule Foreman.SessionTmux do
   end
 
   def reply_source(source, text, opts \\ []) do
+    case type_source_result(source, text, opts) do
+      {:error, _} = error -> error
+      result -> Foreman.PaneTyper.legacy_result(result, opts)
+    end
+  end
+
+  @doc "Run a durable claim while no board caller is typing into this source's pane."
+  def with_source_lock(source, fun, opts \\ []) do
+    with {:ok, pane} <- Foreman.RequestSource.pane(source, opts) do
+      socket = if source.server == :board, do: socket(opts), else: external_socket(opts)
+      Foreman.PaneTyper.with_lock(socket, pane, fun)
+    else
+      _ -> :refused
+    end
+  end
+
+  @doc "The queue's four-result typing boundary, with the same source checks as replies."
+  def type_source(source, text, opts \\ []) do
+    case type_source_result(source, text, opts) do
+      {:error, _} -> :refused
+      result -> result
+    end
+  end
+
+  defp type_source_result(source, text, opts) do
     run = if source.server == :board, do: &cmd(&1, opts), else: &external_cmd(&1, opts)
 
     with :ok <- Foreman.Preview.allow_external_write(),
@@ -232,7 +257,7 @@ defmodule Foreman.SessionTmux do
          {:ok, text} <- Foreman.ChatPrompt.typed(text) do
       socket = if source.server == :board, do: socket(opts), else: external_socket(opts)
 
-      guarded_line(
+      Foreman.PaneTyper.type(
         socket,
         pane,
         source.harness,
@@ -243,10 +268,16 @@ defmodule Foreman.SessionTmux do
     end
   end
 
-  defp source_idle?(%{agent_session_id: id}) do
+  defp source_idle?(%{agent_session_id: id} = source) do
     case Foreman.AgentSessions.get(id) do
-      %{state: state, ended_at: nil} when state in ["idle", "waiting.question"] -> true
-      _ -> false
+      %{state: state, ended_at: nil} = row when state in ["idle", "waiting.question"] ->
+        current = Foreman.RequestSource.source(row)
+
+        Map.take(current, [:target, :server, :harness]) ==
+          Map.take(source, [:target, :server, :harness])
+
+      _ ->
+        false
     end
   end
 

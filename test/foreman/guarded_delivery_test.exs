@@ -74,6 +74,56 @@ defmodule Foreman.GuardedDeliveryTest do
     refute_receive {:keys, _}
   end
 
+  test "the queue does not claim while another board caller holds the pane typing lock" do
+    row = idle_session()
+    {:ok, note} = Foreman.QueuedNotes.enqueue(row, nil, "message", "hello", :default)
+    parent = self()
+    supervisor = start_supervised!(Task.Supervisor)
+
+    holder =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Foreman.PaneTyper.with_lock("queue-lock-test", "%1", fn ->
+          send(parent, :holding)
+
+          receive do
+            :release -> :ok
+          end
+        end)
+      end)
+
+    assert_receive :holding
+    opts = script([box(""), box(""), box("hello")]) |> Keyword.put(:socket, "queue-lock-test")
+
+    lock = fn source, claim, options ->
+      send(parent, :claim_attempt)
+      Foreman.SessionTmux.with_source_lock(source, claim, options)
+    end
+
+    task =
+      Task.Supervisor.async_nolink(supervisor, fn ->
+        Foreman.QueuedNotes.run(Keyword.put(opts, :claim_lock, lock))
+      end)
+
+    assert_receive :claim_attempt
+    refute_receive {:keys, _}
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
+    send(holder.pid, :release)
+    Task.await(holder)
+    Task.await(task)
+    assert Foreman.QueuedNotes.get(note.id).state == "entered"
+  end
+
+  test "a source whose session moved panes is refused before any key" do
+    row = idle_session()
+    source = Foreman.RequestSource.source(row)
+    row |> Ecto.Changeset.change(pane_id: "%2") |> Repo.update!()
+
+    assert Foreman.SessionTmux.type_source(source, "hello", script([box(""), box("hello")])) ==
+             :refused
+
+    refute_receive {:keys, _}
+  end
+
   test "a working lifecycle with an empty Pi box is refused" do
     row = idle_session()
     {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
@@ -140,7 +190,7 @@ defmodule Foreman.GuardedDeliveryTest do
     assert_receive {:keys, args}
     assert List.last(args) == "hello"
     refute_receive {:keys, _}
-    assert %{state: "failed"} = Repo.get!(Foreman.QueuedNotes.Note, note.id)
+    assert %{state: "not_entered"} = Repo.get!(Foreman.QueuedNotes.Note, note.id)
     assert %{failed: 0, sent: 0, waiting: 0} = Foreman.QueuedNotes.run(opts)
     refute_receive {:keys, _}
   end
@@ -211,7 +261,9 @@ defmodule Foreman.GuardedDeliveryTest do
           {"node\tpi --name coordinator", 0}
 
         "capture-pane" in args ->
-          Agent.get_and_update(state, fn [head | tail] -> {{head, 0}, tail} end)
+          Agent.get_and_update(state, fn [head | tail] ->
+            {{head, 0}, if(tail == [], do: [head], else: tail)}
+          end)
 
         "send-keys" in args ->
           send(owner, {:keys, args})
