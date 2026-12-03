@@ -2,7 +2,7 @@
 id: fm-w7e.1
 title: "The status decision as one function, with saved screens"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: []

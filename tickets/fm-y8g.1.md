@@ -2,7 +2,7 @@
 id: fm-y8g.1
 title: "Named results in the delivery machine"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-y8g
 blocked_by: []

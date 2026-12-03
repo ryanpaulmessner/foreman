@@ -2,7 +2,7 @@
 id: fm-jsa.1
 title: "Read the text in the prompt box (Claude and Pi)"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: []

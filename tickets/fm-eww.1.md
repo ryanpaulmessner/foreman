@@ -2,7 +2,7 @@
 id: fm-eww.1
 title: "Store why a session ended and what it was doing"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: []
