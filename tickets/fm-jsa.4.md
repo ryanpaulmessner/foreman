@@ -2,7 +2,7 @@
 id: fm-jsa.4
 title: "Ask on a card waits and sends"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.3"]
