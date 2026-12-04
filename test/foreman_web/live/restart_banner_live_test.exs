@@ -166,4 +166,28 @@ defmodule ForemanWeb.RestartBannerLiveTest do
     assert has_element?(view, "#session-link-#{a.id}")
     assert AgentSessions.get(a.id).state == "ended"
   end
+
+  test "the banner sits above the Pinned, Waiting and Done strips", %{conn: conn} do
+    restart([claude("a"), claude("b")])
+    pinned = claude("pinned")
+    {:ok, _} = AgentSessions.pin(pinned.id)
+    waiting = claude("waiting")
+    {:ok, _, _} = AgentSessions.fire(waiting, :asked)
+    done = claude("done")
+
+    done
+    |> Ecto.Changeset.change(state: "idle", finished_at: done.state_at)
+    |> Foreman.Repo.update!()
+
+    {:ok, view, _} = live(conn, "/sessions")
+    html = render(view)
+
+    positions =
+      for id <- ~w(restart-banner pinned-group waiting-strip done-strip all-sessions) do
+        assert has_element?(view, "##{id}")
+        :binary.match(html, ~s(id="#{id}")) |> elem(0)
+      end
+
+    assert positions == Enum.sort(positions)
+  end
 end

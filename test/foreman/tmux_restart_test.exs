@@ -168,10 +168,16 @@ defmodule Foreman.TmuxRestartTest do
   test "detection adds no tmux command to the tick" do
     live("a", "%1")
     live("b", "%2")
+    kinds = fn -> commands() |> Enum.map(&Enum.at(&1, 3)) |> Enum.frequencies() end
     tick({pane("%1") <> pane("%2"), 0})
-    flush()
+    plain = kinds.()
     tick({pane("%1", new()), 0})
-    assert length(commands()) == 1
+
+    # A plain tick: one pane listing, one client listing per socket, one first-screen
+    # capture per pane. The restart tick shares the pane listing and captures nothing
+    # for the rows it ended.
+    assert plain == %{"list-panes" => 1, "list-clients" => 2, "capture-pane" => 2}
+    assert kinds.() == %{"list-panes" => 1, "list-clients" => 2}
   end
 
   test "a row claimed while the listing runs is not ended" do
@@ -203,6 +209,32 @@ defmodule Foreman.TmuxRestartTest do
     flush()
     tick({pane("%1", new()) <> pane("%2", new()), 0})
     refute Enum.any?(commands(), &("capture-pane" in &1))
+  end
+
+  test "a row ended by a restart is not marked seen or Done in that tick" do
+    a = live("a", "%1")
+    b = live("b", "%2")
+    {:ok, _, _} = AgentSessions.fire(a, :output_changed)
+
+    runner = fn started ->
+      fn "tmux", args, _ ->
+        cond do
+          "list-clients" in args -> {"tty1\t%1\tattached,focused,UTF-8\t1\t1796328000\n", 0}
+          "list-panes" in args -> {pane("%1", started) <> pane("%2", started), 0}
+          true -> {"", 0}
+        end
+      end
+    end
+
+    history = Foreman.Sessions.reconcile(%{}, runner: runner.(old()))
+    Foreman.Sessions.reconcile(history, runner: runner.(new()))
+
+    for row <- [a, b] do
+      ended = reload(row)
+      assert ended.end_reason == "restart"
+      assert is_nil(ended.seen_at)
+      assert is_nil(ended.finished_at)
+    end
   end
 
   describe "board socket" do
