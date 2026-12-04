@@ -156,3 +156,44 @@ box: Enter can accept and submit the suggestion. `{:ok, ""}` means no typed draf
 not that Enter is harmless. The sender must type its intended message, capture
 with `-e` again, compare the non-dim typed text, and only then consider Enter.
 This ticket changes neither readiness checks nor keystrokes.
+
+## Round 4: Claude 2.1.336 cursor and OSC 8 link (fm-jsa.9)
+
+Captured on 2026-12-04 with Claude Code `2.1.336 (Claude Code)` in the isolated
+tmux server `prompt-reader-scratch`, folder `/private/tmp/prompt-reader/claude-work`,
+80×23 with one attached client. Launch:
+`claude --model sonnet --setting-sources "" --strict-mcp-config` with a short
+system prompt and `CLAUDE_CONFIG_DIR` set to a scratch folder. All files use
+`capture-pane -p -e`; `-joined` adds `-J`. The files are unchanged.
+
+Claude 2.1.336 draws its own cursor as a reverse-video character (`ESC[7m`)
+when its native terminal cursor is off. That is a remote setting
+(`tengu_native_cursor`), so a fresh config draws the reverse cursor and a config
+with the setting on does not. To capture the reverse cursor on demand, the
+cursor captures set `CLAUDE_CODE_DISABLE_FEATURE_FLAGS=1`; the suggestion
+captures also set `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`, because
+suggestions are off when remote settings are off. The `native` captures use no
+extra variables and show no reverse cursor.
+
+| File stem | How it was reached | Reader result |
+| --- | --- | --- |
+| claude-startup-link-ansi-joined | fm-jsa.5's real screen (`builds/fm-jsa.5/evidence/live-screen.txt`, `-p -J -e`, 160 columns): startup notice with an OSC 8 link, and `Try …` with a reverse `T` | Empty |
+| claude-startup-cursor-ansi | Fresh start, reverse cursor: `Try "edit <filepath> to…"` with a reverse `T` | Empty |
+| claude-suggestion-cursor-ansi | Next-prompt suggestion `write the todo app` after the three round-3 turns, reverse `w` | Empty |
+| claude-next-suggestion-cursor-ansi | fm-jsa.5's scratch Claude (`tmux -L send-waits-scratch`, pane `%7`, read-only capture): suggestion `Reply with one short line…` after a reply, reverse `R` | Empty |
+| claude-suggestion-cursor-prefix-ansi | Typed `w` into that suggested box: the ghost text goes away, cursor is a reverse space | `w` |
+| claude-suggestion-cursor-prefix-home-ansi | Then Ctrl-A: cursor on the typed `w`, nothing dim after it | `w` |
+| claude-cursor-empty-ansi | Empty box with remote settings off: only a reverse space | Empty |
+| claude-typed-cursor-end-ansi | Typed `Check the cursor reader.`, cursor after the text | Typed text |
+| claude-typed-cursor-middle-ansi | Then seven Left keys: reverse `r` in the middle | Typed text |
+| claude-typed-cursor-start-ansi | Then Ctrl-A: reverse `C` on the first letter, normal text after it | Typed text |
+| claude-native-suggestion-ansi | No extra variables: suggestion `build it`, dim, no reverse cursor | Empty |
+| claude-native-prefix-ansi | Typed `b` into that box: the ghost text goes away | `b` |
+
+The OSC 8 link ends with `ESC \`. The decoder removes OSC 8 sequences of that
+form and keeps the link text; every other escape, including OSC 8 ended by BEL,
+is still refused. A reverse-video first letter with only dim letters after it is
+the cursor on a suggestion. A reverse letter followed by normal text is typed
+text. Partly dim and partly normal text is never empty. In both cursor modes,
+typing the first letter of a suggestion removed the whole ghost text, so a typed
+letter with dim text after it was not seen.
