@@ -5,7 +5,7 @@ defmodule Foreman.AgentCommands do
 
   # A session capture is an idempotent upsert of up to 1 MB of pane text: it keeps no receipt.
   def execute(request) do
-    if request["action"] in ["show", "ls", "wait", "session_capture"],
+    if request["action"] in ["show", "ls", "wait", "session_capture", "session_explain"],
       do: command(request),
       else: write(request)
   end
@@ -101,6 +101,13 @@ defmodule Foreman.AgentCommands do
            message:
              "Supply a session name and a note. The full message must be at most 2000 bytes."
          }}
+    end
+  end
+
+  defp command(%{"action" => "session_explain"} = request) do
+    case Foreman.SessionExplain.read(request["name"]) do
+      {:ok, result} -> {200, result}
+      {:error, reason} -> {422, %{error: reason}}
     end
   end
 

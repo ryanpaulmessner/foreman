@@ -56,7 +56,81 @@ defmodule ForemanWeb.SessionState do
     end
     |> detail_line(facts, now)
     |> snooze_line(facts)
+    |> evidence_line(facts, now)
   end
+
+  defp evidence_line(view, %{pane_unreadable: true, ended_at: nil} = facts, now),
+    do: unreadable(view, facts[:last_seen_at] || facts[:state_at], now)
+
+  defp evidence_line(view, %{status_signal: "rule", state: state} = facts, now)
+       when state in ["waiting.permission", "waiting.question"] do
+    name = if state == "waiting.permission", do: "Permission prompt", else: "Question"
+
+    view
+    |> second(evidence_detail(since(name <> " · ", facts[:state_at], now), facts))
+    |> evidence("seen on screen")
+  end
+
+  defp evidence_line(view, %{status_signal: _} = facts, now) do
+    if SessionLifecycle.live?(state(facts.state)) do
+      case facts[:status_signal] do
+        signal when signal in ["rule", "screen", "title"] ->
+          suffix = if signal == "title", do: "terminal title", else: "screen"
+          line = with_round(lasting("for ", facts[:state_at], now), facts)
+          view |> second(evidence_detail(line, facts)) |> evidence(suffix)
+
+        "report" ->
+          view
+          |> second(if(view.second, do: nil, else: lasting("for ", facts[:state_at], now)))
+          |> evidence("reported by the agent")
+
+        signal when signal in [nil, "activity"] and view.label in ["Working", "Idle"] ->
+          view
+          |> second(
+            evidence_detail(with_round(since("output ", facts[:output_at], now), facts), facts)
+          )
+          |> evidence("activity rule")
+
+        _ ->
+          view
+      end
+    else
+      view
+    end
+  end
+
+  defp evidence_line(view, _, _), do: view
+
+  defp evidence_detail(line, facts) do
+    review? =
+      facts[:kind] == "build" and facts[:state] in ["idle", :idle] and
+        facts[:stage] in @review_stages
+
+    card? =
+      Map.get(facts, :open_cards, 0) > 0 and
+        facts[:state] in ["working", "starting", :working, :starting]
+
+    if facts[:parent_ended_at] || facts[:snoozed_until] || review? || card?, do: nil, else: line
+  end
+
+  @doc "Keep the last label while a pane cannot be read."
+  def unreadable(view, at, now \\ DateTime.utc_now()) do
+    second(
+      view,
+      {"Status from #{RelativeTime.format(at, now)}. The board cannot read this pane now.", at}
+    )
+  end
+
+  defp with_round(nil, _), do: nil
+
+  defp with_round({text, at}, %{round: round, state: state})
+       when not is_nil(round) and state in ["starting", "working", :starting, :working],
+       do: {"Round #{round} · " <> text, at}
+
+  defp with_round(line, _), do: line
+
+  defp evidence(view, text),
+    do: %{view | second: Enum.join(Enum.reject([view.second, text], &is_nil/1), " · ")}
 
   defp snooze_line(%{label: "Waiting on you"} = view, %{snoozed_until: %DateTime{} = at} = facts) do
     %{
@@ -174,16 +248,24 @@ defmodule ForemanWeb.SessionState do
 
   @doc "The shared badge and second line; the second line's time shows in full on hover."
   def badge(assigns) do
+    assigns = assign(assigns, :idle, assigns.view.label == "Idle")
+
     ~H"""
-    <span id={@id} class="inline-flex min-w-0 items-center gap-2">
-      <Badge.badge id={@id <> "-label"} color={@view.color} variant={@view.variant} size="sm">
+    <span id={@id} class="inline-flex min-w-0 flex-wrap items-center gap-2">
+      <Badge.badge
+        id={@id <> "-label"}
+        color={@view.color}
+        variant={@view.variant}
+        size="sm"
+        class={[@idle && "bg-sunken", "shrink-0"]}
+      >
         <.icon :if={@view.icon} name={@view.icon} class="icon size-3.5" />
         {@view.label}
       </Badge.badge>
       <span
         :if={@view.second}
         id={@id <> "-second"}
-        class="truncate text-xs text-foreground-softer"
+        class="min-w-0 text-xs text-foreground-softer"
         title={@view.at && DateTime.to_iso8601(@view.at)}
       >
         {@view.second}

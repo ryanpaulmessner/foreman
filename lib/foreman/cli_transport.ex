@@ -32,7 +32,8 @@ defmodule Foreman.CLITransport do
 
     {event, body} =
       if event in [:not_sent, :timed_out, :rejected] and
-           (request["transient"] == true or request["action"] in ["show", "ls", "wait"]),
+           (request["transient"] == true or
+              request["action"] in ["show", "ls", "wait", "session_explain"]),
          do: {:not_queued, body},
          else: {event, body}
 
@@ -182,8 +183,9 @@ defmodule Foreman.CLITransport do
     end
   end
 
-  defp result(:saved, body, %{"action" => action}) when action in ["show", "ls", "wait"],
-    do: body
+  defp result(:saved, body, %{"action" => action})
+       when action in ["show", "ls", "wait", "session_explain"],
+       do: body
 
   defp result(:saved, body, _request), do: Map.put(body, "kind", "saved")
 
@@ -236,7 +238,7 @@ defmodule Foreman.CLITransport do
         "hint" => hint
       })
 
-    if request["action"] in ["show", "ls", "wait"],
+    if request["action"] in ["show", "ls", "wait", "session_explain"],
       do: body,
       else: Map.put(body, "request_id", request["request_id"])
   end

@@ -3,6 +3,13 @@ defmodule ForemanWeb.SessionLiveTest do
   import Phoenix.LiveViewTest
   import Foreman.AgentSessionFixtures
 
+  setup do
+    old = Application.get_env(:foreman, :pane_capture_runner)
+    Application.put_env(:foreman, :pane_capture_runner, fn _, _, _ -> {"screen", 0} end)
+    on_exit(fn -> Application.put_env(:foreman, :pane_capture_runner, old) end)
+    :ok
+  end
+
   test "usage limit offers the configured fallback beside Continue, but no pair and shared Claude limits do not",
        %{conn: conn} do
     for {name, harness, kind, model, fallback} <- [
