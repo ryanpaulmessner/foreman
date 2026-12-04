@@ -2,7 +2,7 @@
 id: fm-jsa.3
 title: "The queue holds every message kind and reports the result"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.2","fm-w7e.2"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged as PR 54; try-it and merge cards answered"
 ---
 
 Spec: `docs/specs/safe-send.md`. Design pack: `docs/specs/safe-send.design.md`. Read both before you start; the decision numbers below are the spec's.

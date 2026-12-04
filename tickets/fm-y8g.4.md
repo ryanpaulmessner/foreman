@@ -2,7 +2,7 @@
 id: fm-y8g.4
 title: "Exit codes for ask and wait"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-y8g
 blocked_by: ["fm-y8g.2","fm-y8g.3"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged as PR 46; try-it and merge cards answered"
 ---
 
 Spec: `docs/specs/cli-truth.md`. Design pack: `docs/specs/cli-truth.design.md`. Read both before you start; the decision numbers below are the spec's.

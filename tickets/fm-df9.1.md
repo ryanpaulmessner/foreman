@@ -2,7 +2,7 @@
 id: fm-df9.1
 title: "One shared pane reader for the session page's output tab and the peek"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-df9
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-03
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged as PR 52; try-it and merge cards answered"
 ---
 
 Spec: `docs/specs/sessions-navigation.md`. Design pack: `docs/specs/sessions-navigation.design.md`. Read both before you start; the decision numbers below are the spec's. Mockup: https://claude.ai/artifact/1u1XUQfuUnRpNJPcw5CGnA. The foreman repo has no JavaScript package setup and no JavaScript test runner; do not add one.

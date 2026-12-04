@@ -2,7 +2,7 @@
 id: fm-jsa.1
 title: "Read the text in the prompt box (Claude and Pi)"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-jsa
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged as PR 41; try-it and merge cards answered"
 ---
 
 Spec: `docs/specs/safe-send.md`. Design pack: `docs/specs/safe-send.design.md`. Read both before you start; the decision numbers below are the spec's.

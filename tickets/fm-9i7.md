@@ -2,7 +2,7 @@
 id: fm-9i7
 title: "Merge retry after a failed attempt reuses the failed action"
 type: bug
-status: in_progress
+status: closed
 priority: 2
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-06
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged as PR 45"
 ---
 
 ## What happens

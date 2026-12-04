@@ -2,7 +2,7 @@
 id: fm-df9.4
 title: "Go-to picker: jump to a session, a card or a page by typing"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-df9
 blocked_by: ["fm-df9.3"]
