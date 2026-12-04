@@ -5,7 +5,7 @@ defmodule Foreman.CLIHelp do
   name|string|Build or session name.
   parent|string|Parent session name.
   pi-session|string|Pi conversation UUID.
-  all-coordinators|boolean|Send a note to all coordinators.
+  all-coordinators|boolean|Queue a note to all coordinators; each waits up to 10 min. Prints targets with state sent, waiting or ended.
   pane|string|Tmux pane ID.
   reason|string|Withdrawal or session-wait reason.
   state|string|Reported session state: working, idle or waiting.
@@ -36,7 +36,8 @@ defmodule Foreman.CLIHelp do
   video|string|Walkthrough video file.
   look-at|string|What to check in the screenshots.
   scratchpad|string|Additional permitted image directory.
-  timeout|integer|Wait timeout in seconds (default 300).
+  timeout|integer|Wait timeout in seconds (default 300); for send, how long the message is held (default 60).
+  wait|boolean|With send: after the message is typed, wait until the session is idle or waiting.
   any|boolean|Wait until any supplied request is final.
   json|boolean|Print JSON.
   actor|string|Actor (defaults to FOREMAN_ACTOR, then user).
@@ -138,6 +139,9 @@ defmodule Foreman.CLIHelp do
     {"wait", "<request-id> [--timeout <seconds>] | --any <id>...",
      "Wait for a final card state; inspect the returned state and outcome.", [:board]},
     {"withdraw", "<request-id> --reason <text>", "Withdraw your pending card.", [:board]},
+    {"send", "<session> <text> [--timeout <seconds>] [--wait] [--json]",
+     "Send a one-line message to a live session through the board's message queue, and wait for the result. A coordinator may send to its builds and to other coordinators; a build may send to its own coordinator.",
+     [:board]},
     {"card-reply", "<request-id> (--text <text> | --body-file <file>)",
      "Reply to a question on a card.", [:board]},
     {"answer", "--body-file <file> (--question <text> | --update <uuid>) [options]",
@@ -229,6 +233,8 @@ defmodule Foreman.CLIHelp do
       groups <>
       "\n\n" <>
       String.trim(exit_codes("ask")) <>
+      "\n\n" <>
+      String.replace(String.trim(exit_codes("send")), "Exit codes:", "Exit codes of send:") <>
       "\n<!-- END GENERATED CLI HELP -->\n"
   end
 
@@ -297,6 +303,10 @@ defmodule Foreman.CLIHelp do
 
     "#{description}\nUsage: foreman #{name} #{usage}\n\nFlags (shared parser; some apply only to other commands):\n#{flags}" <>
       exit_codes(name)
+  end
+
+  defp exit_codes("send") do
+    "\n\nExit codes:\n  0 sent, started\n  2 usage\n  4 refused (not allowed, unknown or ended session, text or timeout out of range)\n  5 unknown: no answer or no end state in time; the message may have been typed\n  6 not_saved: the board did not get the message; nothing was typed\n  7 token_missing or token_rejected\n  8 too_large\n  10 unavailable: the board stopped answering during --wait\n  11 sent, not started\n  12 not entered: the text is in the prompt box without Enter\n  13 expired, nothing was typed\n  14 session ended, nothing was typed (with --wait: the session ended after the message)\n  15 failed while typing\n  16 cancelled, nothing was typed"
   end
 
   defp exit_codes(name) do
