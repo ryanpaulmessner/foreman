@@ -26,6 +26,7 @@ defmodule ForemanWeb.SessionsLive do
        grid_rows: %{},
        updated_at: DateTime.utc_now(),
        disclosures: %{},
+       waiting_builds: nil,
        ended: :collapsed,
        waiting: :collapsed,
        note: :collapsed,
@@ -36,6 +37,7 @@ defmodule ForemanWeb.SessionsLive do
      |> stream_configure(:grid_items, dom_id: &"grid-item-#{&1.id}")
      |> stream_configure(:rows, dom_id: &"tree-row-#{&1.id}")
      |> stream_configure(:waiting_rows, dom_id: &"waiting-#{&1.id}")
+     |> stream_configure(:done_rows, dom_id: &"done-#{&1.id}")
      |> stream_configure(:pinned_rows, dom_id: &"pinned-row-#{&1.id}")
      |> refresh()}
   end
@@ -100,7 +102,7 @@ defmodule ForemanWeb.SessionsLive do
   def handle_event("collapse", %{"id" => id}, socket) do
     if id in socket.assigns.coordinator_ids do
       current = Map.get(socket.assigns.disclosures, id, :expanded)
-      {next, []} = Foreman.Initiatives.Disclosure.step(current, :toggle, %{})
+      {next, []} = Foreman.SessionDisclosure.step(current, :toggle, %{})
 
       {:noreply,
        socket
@@ -114,7 +116,14 @@ defmodule ForemanWeb.SessionsLive do
 
   def handle_event("restore-collapse", %{"ids" => ids}, socket) when is_list(ids) do
     disclosures =
-      Map.new(Enum.filter(ids, &(&1 in socket.assigns.coordinator_ids)), &{&1, :collapsed})
+      Enum.reduce(
+        Enum.filter(ids, &(&1 in socket.assigns.coordinator_ids)),
+        socket.assigns.disclosures,
+        fn id, acc ->
+          {next, []} = Foreman.SessionDisclosure.step(Map.get(acc, id, :expanded), :restore, %{})
+          Map.put(acc, id, next)
+        end
+      )
 
     {:noreply, socket |> assign(:disclosures, disclosures) |> refresh()}
   end
@@ -128,6 +137,21 @@ defmodule ForemanWeb.SessionsLive do
 
       {:error, _} ->
         {:noreply, assign(socket, :result, {:error, "Could not change the pin. Try again."})}
+    end
+  end
+
+  def handle_event(event, %{"id" => id}, socket) when event in ["mark-seen", "mark-not-seen"] do
+    result =
+      if event == "mark-seen",
+        do: AgentSessions.mark_seen(id),
+        else: AgentSessions.mark_not_seen(id)
+
+    case result do
+      {:ok, _} ->
+        {:noreply, refresh(socket)}
+
+      {:error, _} ->
+        {:noreply, assign(socket, :result, {:error, "Could not change the mark. Try again."})}
     end
   end
 
@@ -442,6 +466,30 @@ defmodule ForemanWeb.SessionsLive do
         visible_card_ids: visible_card_ids
       )
 
+    waiting_builds = MapSet.new(tree.waiting, & &1.id)
+    previous = socket.assigns.waiting_builds || waiting_builds
+    newly_waiting = MapSet.difference(waiting_builds, previous)
+
+    socket =
+      tree.rows
+      |> Enum.reject(& &1.group)
+      |> Enum.filter(&(&1.row.kind == "build" and MapSet.member?(newly_waiting, &1.id)))
+      |> Enum.flat_map(& &1.ancestors)
+      |> Enum.uniq()
+      |> Enum.reduce(socket, fn id, acc ->
+        {next, []} =
+          Foreman.SessionDisclosure.step(
+            Map.get(acc.assigns.disclosures, id, :expanded),
+            :waiting,
+            %{}
+          )
+
+        acc
+        |> assign(:disclosures, Map.put(acc.assigns.disclosures, id, next))
+        |> push_event("save-collapse", %{id: id, collapsed: false})
+      end)
+      |> assign(:waiting_builds, waiting_builds)
+
     rows =
       Enum.map(tree.rows, fn item ->
         if item.group,
@@ -454,6 +502,7 @@ defmodule ForemanWeb.SessionsLive do
                   &(Map.get(socket.assigns.disclosures, &1) == :collapsed)
                 ),
               collapsed: Map.get(socket.assigns.disclosures, item.id) == :collapsed,
+              build_counts: build_counts(tree.rows, item.id),
               children_live:
                 Enum.any?(entries, &(&1.row.parent_id == item.id and is_nil(&1.row.ended_at)))
             })
@@ -490,6 +539,7 @@ defmodule ForemanWeb.SessionsLive do
       pinned_count: length(pinned),
       ended_count: tree.ended_count,
       waiting_count: length(tree.waiting),
+      done_count: Enum.count(rows, &(not &1.group and &1.view.label == "Done")),
       coordinator_ids: entries |> Enum.reject(&(&1.row.kind == "build")) |> Enum.map(& &1.row.id)
     )
     |> stream(
@@ -513,6 +563,18 @@ defmodule ForemanWeb.SessionsLive do
     |> stream(:grid_items, grid, reset: true)
     |> stream(:rows, rows, reset: true)
     |> stream(:waiting_rows, tree.waiting, reset: true)
+    |> stream(:done_rows, Enum.filter(rows, &(not &1.group and &1.view.label == "Done")),
+      reset: true
+    )
+  end
+
+  defp build_counts(rows, parent) do
+    builds =
+      Enum.filter(rows, &(not &1.group and &1.row.kind == "build" and &1.row.parent_id == parent))
+
+    waiting = Enum.count(builds, &(&1.view.label == "Waiting on you"))
+    done = Enum.count(builds, &(&1.view.label == "Done"))
+    if waiting + done > 0, do: "#{waiting} waiting · #{done} done"
   end
 
   def render(assigns) do
@@ -718,6 +780,11 @@ defmodule ForemanWeb.SessionsLive do
                       <SessionState.badge id={"pinned-state-#{item.id}"} view={item.view} />
                     </div>
                     <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.seen
+                        row={item.row}
+                        view={item.view}
+                        prefix="pinned-"
+                      />
                       <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
                       <ForemanWeb.Panels.button
                         id={"pinned-peek-#{item.id}"}
@@ -782,6 +849,40 @@ defmodule ForemanWeb.SessionsLive do
             >
               {if @waiting == :collapsed, do: "Show all #{@waiting_count}", else: "Show fewer"}
             </button>
+          </section>
+          <section :if={@done_count > 0} id="done-strip" class="mb-4">
+            <h2 class="font-semibold mb-2">
+              Done <span id="done-count" class="text-foreground-softer">{@done_count}</span>
+            </h2>
+            <div id="done-sessions" phx-update="stream" class="bb-session-waiting">
+              <div
+                :for={{id, item} <- @streams.done_rows}
+                id={id}
+                class="bb-session-wait bb-session-done relative"
+                data-key-row={~p"/sessions/#{item.id}"}
+                data-key-peek={item.id}
+              >
+                <.link
+                  navigate={~p"/sessions/#{item.id}"}
+                  class="bb-session-row-link"
+                  aria-label={"Open #{item.row.name}"}
+                >
+                  <span class="sr-only">Open {item.row.name}</span>
+                </.link>
+                <ForemanWeb.Panels.button
+                  id={"done-peek-#{item.id}"}
+                  session_id={item.id}
+                  name={item.row.name}
+                />
+                <span class="font-medium text-xs truncate">{item.row.name}</span>
+                <span
+                  class="text-xs text-foreground-softer truncate"
+                  title={DateTime.to_iso8601(item.row.finished_at)}
+                >
+                  {item.view.second}
+                </span>
+              </div>
+            </div>
           </section>
           <section id="all-sessions" class="bb-panel bb-session-panel">
             <div class="flex flex-wrap justify-between items-center gap-2 p-4 border-b border-base">
@@ -852,9 +953,33 @@ defmodule ForemanWeb.SessionsLive do
                 :for={{id, item} <- @streams.grid_items}
                 id={id}
                 class={if item.group, do: "bb-grid-heading", else: "bb-grid-cell"}
+                hidden={Map.get(item, :hidden, false)}
               >
                 <%= if item.group do %>
-                  <h3 class="text-sm font-semibold">{item.name}</h3>
+                  <h3 class="text-sm font-semibold flex flex-wrap items-center gap-2">
+                    <button
+                      :if={item.coordinator_id}
+                      id={"grid-collapse-#{item.coordinator_id}"}
+                      phx-click="collapse"
+                      phx-value-id={item.coordinator_id}
+                      aria-expanded={to_string(!item.collapsed)}
+                      aria-label={"Toggle #{item.name}"}
+                      class="bb-iconbtn"
+                    >
+                      <.icon
+                        name={if item.collapsed, do: "hero-chevron-right", else: "hero-chevron-down"}
+                        class="size-3.5"
+                      />
+                    </button>
+                    {item.name}
+                    <span
+                      :if={item.collapsed && item.build_counts}
+                      id={"grid-build-counts-#{item.coordinator_id}"}
+                      class="text-xs font-normal text-foreground-softer"
+                    >
+                      {item.build_counts}
+                    </span>
+                  </h3>
                 <% else %>
                   <SessionGrid.card item={item} connection={@connection} />
                 <% end %>
@@ -912,6 +1037,13 @@ defmodule ForemanWeb.SessionsLive do
                       <span :if={item.row.kind != "build"} class="bb-session-kind">
                         {if item.row.kind == "main_coordinator", do: "main", else: "epic"}
                       </span>
+                      <span
+                        :if={item.collapsed && item.build_counts}
+                        id={"build-counts-#{item.id}"}
+                        class="bb-session-build-counts text-xs text-foreground-softer whitespace-nowrap"
+                      >
+                        {item.build_counts}
+                      </span>
                     </div>
                     <div
                       class="bb-session-ticket truncate font-mono text-xs text-foreground-softer"
@@ -942,6 +1074,7 @@ defmodule ForemanWeb.SessionsLive do
                       />
                     </div>
                     <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.seen row={item.row} view={item.view} />
                       <ForemanWeb.SessionActions.pin row={item.row} />
                       <ForemanWeb.Panels.button
                         id={"peek-#{item.id}"}

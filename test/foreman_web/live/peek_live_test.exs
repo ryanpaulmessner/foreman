@@ -37,6 +37,65 @@ defmodule ForemanWeb.PeekLiveTest do
     refute_receive {:capture, _}, 2_100
   end
 
+  test "only two seconds in a focused visible peek clears Done", %{conn: conn} do
+    row = done_session()
+    watch_seen_updates()
+    {:ok, view, _} = live_isolated(conn, ForemanWeb.PeekLive, session: %{"id" => row.id})
+    render_hook(view, "peek-visibility", %{visible: true, focused: false})
+    refute_receive :seen_write, 2_100
+    render_hook(view, "peek-visibility", %{visible: false, focused: true})
+    refute_receive :seen_write, 2_100
+    started = System.monotonic_time(:millisecond)
+    render_hook(view, "peek-visibility", %{visible: true, focused: true})
+    assert_receive :seen_write, 2_500
+    assert System.monotonic_time(:millisecond) - started >= 2_000
+    assert Foreman.AgentSessions.get(row.id).seen_at != nil
+  end
+
+  test "blurring or closing a peek before its dwell leaves Done unread", %{conn: conn} do
+    row = done_session()
+    watch_seen_updates()
+    {:ok, view, _} = live_isolated(conn, ForemanWeb.PeekLive, session: %{"id" => row.id})
+    render_hook(view, "peek-visibility", %{visible: true, focused: true})
+    refute_receive :seen_write, 1_000
+    render_hook(view, "peek-visibility", %{visible: true, focused: false})
+    refute_receive :seen_write, 2_100
+    assert Foreman.AgentSessions.get(row.id).seen_at == nil
+    render_hook(view, "peek-visibility", %{visible: true, focused: true})
+    ref = Process.monitor(view.pid)
+    GenServer.stop(view.pid, :normal)
+    assert_receive {:DOWN, ^ref, :process, _, :normal}
+    refute_receive :seen_write, 2_100
+    assert Foreman.AgentSessions.get(row.id).seen_at == nil
+  end
+
+  defp done_session do
+    row = agent_session()
+    {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
+    {:ok, row, _} = Foreman.AgentSessions.fire(row, :quiet)
+    {:ok, row} = Foreman.AgentSessions.mark_not_seen(row.id)
+    row
+  end
+
+  defp watch_seen_updates do
+    parent = self()
+    handler = "peek-seen-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:foreman, :repo, :query],
+      fn _, _, meta, _ ->
+        if String.starts_with?(meta.query, "UPDATE \"agent_sessions\"") and
+             String.contains?(meta.query, "\"seen_at\"") do
+          send(parent, :seen_write)
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+  end
+
   test "the peek header ends a working session's status with its evidence", %{conn: conn} do
     row = agent_session(pane_id: "%41", kind: "epic_coordinator")
     {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
@@ -165,6 +224,16 @@ defmodule ForemanWeb.PeekLiveTest do
       render_patch(view, path)
       refute has_element?(view, "#peek-panel")
     end
+  end
+
+  test "a Done strip card offers Peek without leaving Sessions", %{conn: conn} do
+    row = done_session()
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#done-peek-#{row.id}[aria-label='Peek at #{row.name}']")
+    render_hook(view, "panels", %{event: "peek", id: row.id})
+    child = find_live_child(view, "peek-session-#{row.id}")
+    assert has_element?(child, "#peek-state", "Done")
+    assert has_element?(view, "#sessions-page")
   end
 
   test "pinned sessions offer distinct Peek controls in tree and grid", %{conn: conn} do

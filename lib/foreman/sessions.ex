@@ -444,18 +444,30 @@ defmodule Foreman.Sessions do
   end
 
   def reconcile(history, opts) do
+    opts = Keyword.put(opts, :seen_listings, Foreman.SessionSeenObserver.listings(opts))
     Foreman.SessionWaiting.reconcile_external(opts)
     opts = list_tmux(opts)
 
-    history =
+    {history, external_available?} =
       case Foreman.SessionRegistry.reconcile(history, opts) do
-        {:ok, history} -> history
-        _ -> history
+        {:ok, history} -> {history, true}
+        _ -> {history, false}
       end
 
     Foreman.SessionWaiting.reconcile_rule_sessions()
 
     sessions = Repo.all(planning_query())
+
+    # `list_tmux/1` read the board windows when board sessions existed then; a board
+    # session that appeared since still gets a listing.
+    windows =
+      cond do
+        Keyword.has_key?(opts, :windows) -> opts[:windows]
+        sessions == [] -> {:ok, []}
+        true -> SessionTmux.list(opts)
+      end
+
+    opts = Keyword.put(opts, :windows, windows)
 
     Enum.reduce(sessions, history, fn s, history ->
       {:ok, history} =
@@ -468,6 +480,10 @@ defmodule Foreman.Sessions do
 
       history
     end)
+    |> Foreman.SessionSeenObserver.reconcile(
+      opts,
+      external_available? and match?({:ok, _}, windows)
+    )
     |> prune_observations()
     |> Foreman.SessionCaptures.save_observations()
   end
