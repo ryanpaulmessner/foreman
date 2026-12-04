@@ -1,0 +1,71 @@
+{
+  "intro": "A note to all coordinators no longer skips the busy ones. Each coordinator gets its own queue message that waits up to 10 minutes; the board types it when that coordinator is idle with an empty prompt. After Send, the Sessions page lists every coordinator with a state dot and its result, the list stays after a reload, and Close (x) hides it. The preview has four coordinators: coord-idle (idle stub pane), coord-busy and coord-late (working), and coord-ended (ended).",
+  "seed": [
+    "bash /private/tmp/note-all/reset-try-it.sh",
+    "bash /private/tmp/note-all/seed-old-note.sh"
+  ],
+  "steps": [
+    {
+      "say": "Open the note form on the Sessions page",
+      "changed": "",
+      "do": [
+        "goto /sessions",
+        "wait [data-phx-main].phx-connected",
+        "click #side",
+        "click #note-coordinators",
+        "wait #coordinator-note-form"
+      ],
+      "see": "The Note to all coordinators box and Send note.",
+      "check": "#send-coordinator-note"
+    },
+    {
+      "say": "Send a note while two coordinators work",
+      "changed": "Before, the page said \"Sent to 1 coordinator.\" and skipped the busy ones. Now each coordinator has a row. The box clears after Send.",
+      "do": [
+        "fill #note_text Pull main before your next merge; the queue table changed.",
+        "click #send-coordinator-note",
+        "wait #note-results",
+        "wait #note_text[value='']"
+      ],
+      "see": "A list under the form: coord-idle \"Sent\" with a green dot and the time; coord-busy and coord-late \"Waiting to send (working)\" with a blue dot; coord-ended \"Not sent: ended\" with a grey dot. The note box is empty again, so a second click on Send note cannot send the same note.",
+      "check": "#note-target-3facdf61-73aa-4cd2-aa76-75edb1043bda[data-state='sent']"
+    },
+    {
+      "say": "The busy coordinators wait instead of being skipped",
+      "changed": "A busy coordinator's note is held for 10 minutes.",
+      "do": [
+        "wait #note-target-ca0327ba-b281-4e60-ade1-55455561bcd6[data-state='waiting']"
+      ],
+      "see": "coord-busy: \"Waiting to send (working)\".",
+      "check": "#note-target-74752c9a-c33d-4479-ae73-46b4955557db[data-state='waiting']"
+    },
+    {
+      "say": "The ended coordinator is listed, not hidden",
+      "changed": "An ended coordinator gets a row that says so.",
+      "do": [
+        "wait #note-target-a9c49dd4-f35e-47b0-890c-4ec50ca13b78"
+      ],
+      "see": "coord-ended: \"Not sent: ended\".",
+      "check": "#note-target-a9c49dd4-f35e-47b0-890c-4ec50ca13b78[data-state='ended']"
+    },
+    {
+      "say": "Close the list",
+      "changed": "New Close button (x) on the list; it goes back to /sessions.",
+      "do": [
+        "click #note-results-close"
+      ],
+      "see": "The list is gone; the address is /sessions again.",
+      "check": "body:not(:has(#note-results)) #sessions-page"
+    },
+    {
+      "say": "An older note after its 10 minutes",
+      "changed": "The page address keeps a note's list, so a reload or a link shows it again.",
+      "do": [
+        "goto /sessions?note=9001,9002,9003,9004",
+        "wait #note-results"
+      ],
+      "see": "\"Stop new merges until the board update is done.\" coord-idle and coord-busy \"Sent\"; coord-late \"Not sent: still busy after 10 min\" with an amber dot; coord-ended \"Not sent: ended\".",
+      "check": "#note-target-74752c9a-c33d-4479-ae73-46b4955557db[data-state='expired']"
+    }
+  ]
+}
