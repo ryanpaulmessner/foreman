@@ -1,16 +1,23 @@
 defmodule Foreman.PromptBox.Ansi do
   @moduledoc false
 
-  # tmux -e emits SGR styles, not cursor motion. Keep the dim attribute across rows.
-  def decode(screen) do
-    tokens = Regex.split(~r/(\e\[[0-9;]*m)/, screen, include_captures: true, trim: true)
+  # tmux -e emits SGR styles, not cursor motion. Keep dim and reverse across rows.
+  # Each character is `{grapheme, dim?, reverse?}`. OSC 8 links that end with
+  # ESC \ are removed and keep their text; any other escape makes the screen unreadable.
+  @osc8 ~r/\e\]8;[^;\e\x00-\x1f\x7f]*;[^\e\x00-\x1f\x7f]*\e\\/
 
-    with {:ok, chars, styled?} <- decode(tokens, false, [], false) do
+  def decode(screen) do
+    tokens =
+      @osc8
+      |> Regex.replace(screen, "")
+      |> then(&Regex.split(~r/(\e\[[0-9;]*m)/, &1, include_captures: true, trim: true))
+
+    with {:ok, chars, styled?} <- decode(tokens, {false, false}, [], false) do
       rows =
         chars
         |> Enum.reverse()
         |> Enum.reduce([[]], fn
-          {"\n", _}, rows -> [[] | rows]
+          {"\n", _, _}, rows -> [[] | rows]
           char, [row | rest] -> [[char | row] | rest]
         end)
         |> Enum.reverse()
@@ -20,9 +27,9 @@ defmodule Foreman.PromptBox.Ansi do
     end
   end
 
-  defp decode([], _dim, chars, styled?), do: {:ok, chars, styled?}
+  defp decode([], _style, chars, styled?), do: {:ok, chars, styled?}
 
-  defp decode([token | rest], dim, chars, styled?) do
+  defp decode([token | rest], {dim, reverse} = style, chars, styled?) do
     case Regex.run(~r/\A\e\[([0-9;]*)m\z/, token, capture: :all_but_first) do
       [sgr] ->
         codes =
@@ -31,35 +38,37 @@ defmodule Foreman.PromptBox.Ansi do
             code -> String.to_integer(code)
           end)
 
-        with {:ok, dim} <- dim(codes, dim), do: decode(rest, dim, chars, true)
+        with {:ok, style} <- style(codes, style), do: decode(rest, style, chars, true)
 
       _ ->
         if String.contains?(token, "\e") do
           {:error, :cannot_read}
         else
-          chars = Enum.reduce(String.graphemes(token), chars, &[{&1, dim} | &2])
-          decode(rest, dim, chars, styled?)
+          chars = Enum.reduce(String.graphemes(token), chars, &[{&1, dim, reverse} | &2])
+          decode(rest, style, chars, styled?)
         end
     end
   end
 
-  defp dim([], dim), do: {:ok, dim}
-  defp dim([0 | rest], _dim), do: dim(rest, false)
-  defp dim([2 | rest], _dim), do: dim(rest, true)
-  defp dim([22 | rest], _dim), do: dim(rest, false)
+  defp style([], style), do: {:ok, style}
+  defp style([0 | rest], _style), do: style(rest, {false, false})
+  defp style([2 | rest], {_, reverse}), do: style(rest, {true, reverse})
+  defp style([22 | rest], {_, reverse}), do: style(rest, {false, reverse})
+  defp style([7 | rest], {dim, _}), do: style(rest, {dim, true})
+  defp style([27 | rest], {dim, _}), do: style(rest, {dim, false})
 
-  defp dim([color, 5, index | rest], dim)
+  defp style([color, 5, index | rest], style)
        when color in [38, 48, 58] and index in 0..255,
-       do: dim(rest, dim)
+       do: style(rest, style)
 
-  defp dim([color, 2, red, green, blue | rest], dim)
+  defp style([color, 2, red, green, blue | rest], style)
        when color in [38, 48, 58] and red in 0..255 and green in 0..255 and blue in 0..255,
-       do: dim(rest, dim)
+       do: style(rest, style)
 
-  defp dim([code | rest], dim)
-       when code in [1, 3, 4, 5, 7, 9, 21, 23, 24, 25, 27, 29, 39, 49, 53, 55, 59] or
+  defp style([code | rest], style)
+       when code in [1, 3, 4, 5, 9, 21, 23, 24, 25, 29, 39, 49, 53, 55, 59] or
               code in 30..37 or code in 40..47 or code in 90..97 or code in 100..107,
-       do: dim(rest, dim)
+       do: style(rest, style)
 
-  defp dim(_, _), do: {:error, :cannot_read}
+  defp style(_, _), do: {:error, :cannot_read}
 end

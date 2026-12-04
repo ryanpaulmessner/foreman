@@ -28,6 +28,80 @@ defmodule Foreman.PromptBoxAnsiTest do
     assert PromptBox.read("claude", screen("claude-suggestion-prefix-ansi")) == {:ok, "go ahead"}
   end
 
+  test "Claude 2.1.336 suggestions with the cursor drawn on the first letter are empty input" do
+    for name <- [
+          "claude-startup-link-ansi-joined",
+          "claude-startup-cursor-ansi",
+          "claude-startup-cursor-ansi-joined",
+          "claude-suggestion-cursor-ansi",
+          "claude-suggestion-cursor-ansi-joined",
+          "claude-next-suggestion-cursor-ansi",
+          "claude-next-suggestion-cursor-ansi-joined",
+          "claude-cursor-empty-ansi",
+          "claude-cursor-empty-ansi-joined",
+          "claude-native-suggestion-ansi"
+        ] do
+      assert PromptBox.read("claude", screen(name)) == {:ok, ""}, name
+    end
+  end
+
+  test "Claude 2.1.336 typed text with the cursor at the start, middle or end stays typed text" do
+    for place <- ["start", "middle", "end"], suffix <- ["", "-joined"] do
+      name = "claude-typed-cursor-#{place}-ansi#{suffix}"
+      assert PromptBox.read("claude", screen(name)) == {:ok, "Check the cursor reader."}, name
+    end
+
+    assert PromptBox.read("claude", screen("claude-native-prefix-ansi")) == {:ok, "b"}
+
+    for name <- [
+          "claude-suggestion-cursor-prefix-ansi",
+          "claude-suggestion-cursor-prefix-home-ansi"
+        ],
+        suffix <- ["", "-joined"] do
+      assert PromptBox.read("claude", screen(name <> suffix)) == {:ok, "w"}, name <> suffix
+    end
+  end
+
+  test "a cursor on the first letter is a suggestion only when every other letter is dim" do
+    assert PromptBox.read("claude", styled_box("❯ \e[7mT\e[0;2mry it\e[0m")) == {:ok, ""}
+    assert PromptBox.read("claude", styled_box("❯ \e[7mT\e[0;2mry\n  \e[2mit\e[0m")) == {:ok, ""}
+    assert PromptBox.read("claude", styled_box("❯ \e[7mT\e[0mry it")) == {:ok, "Try it"}
+    assert PromptBox.read("claude", styled_box("❯ \e[7mT\e[0m")) == {:ok, "T"}
+
+    for input <- [
+          "❯ \e[7mT\e[0;2mry\e[0m it",
+          "❯ \e[7mT\e[0mry \e[2mit\e[0m",
+          "❯ \e[7mT\e[0;2mry \e[0;7mi\e[0;2mt\e[0m",
+          "❯ a\e[7mT\e[0;2mry\e[0m",
+          "❯ \e[7mTr\e[0;2my\e[0m"
+        ] do
+      assert PromptBox.read("claude", styled_box(input)) == {:error, :cannot_read}, input
+    end
+  end
+
+  test "OSC 8 links are stripped and keep their text; other escapes are still refused" do
+    link = "\e]8;id=a1;https://example.com/docs\e\\https://example.com/docs\e]8;;\e\\"
+    rule = String.duplicate("─", 60)
+
+    assert PromptBox.read("claude", "notice #{link}\n" <> styled_box("❯ \e[2mTry it\e[0m")) ==
+             {:ok, ""}
+
+    assert PromptBox.read("claude", "#{rule}\n\e[39m❯ see #{link}\n#{rule}\n") ==
+             {:ok, "see https://example.com/docs"}
+
+    for prefix <- [
+          "\e]8;;https://example.com\ahttps://example.com\e]8;;\a",
+          "\e]0;title\e\\",
+          "\e]8;;https://example.com",
+          "\e]8;;https://exa\e[2mmple.com\e\\",
+          "\eP1$r\e\\"
+        ] do
+      assert PromptBox.read("claude", prefix <> "\n" <> styled_box("❯ \e[2mTry it\e[0m")) ==
+               {:error, :cannot_read},
+             inspect(prefix)
+    end
+  end
+
   test "plain Claude captures cannot distinguish a suggestion from a typed draft" do
     for name <- [
           "claude-suggestion-plain",
