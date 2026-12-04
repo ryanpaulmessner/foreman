@@ -9,7 +9,9 @@ defmodule Foreman.QueuedNotes do
 
   @doc """
   Store a message. Target is a session, or `%{session: session, request_id: id}`
-  (optionally `subject_id`). Sender is a session or nil for Ryan. Text includes its tag.
+  (optionally `subject_id` and the original `question_text`). Sender is a session or
+  nil for Ryan. Text includes its tag; question_text preserves line breaks for Cancel
+  and the card thread.
   Hold is `:default`, `:infinity`, or seconds. Defaults: broadcast 600 s, CLI 60 s,
   otherwise unlimited. `:now` in opts supplies a clock for deterministic callers.
   """
@@ -32,6 +34,7 @@ defmodule Foreman.QueuedNotes do
           request_id: attrs[:request_id],
           subject_id: attrs[:subject_id],
           text: text,
+          question_text: attrs[:question_text],
           hold_until: hold_until(kind, hold, now),
           inserted_at: now,
           updated_at: now
@@ -59,6 +62,12 @@ defmodule Foreman.QueuedNotes do
   end
 
   def get(id), do: Repo.get(Note, id)
+
+  def question_text(%Note{question_text: text}) when is_binary(text), do: text
+
+  def question_text(note),
+    do: String.replace_prefix(note.text, "[card question #{note.request_id}] ", "")
+
   def waiting?(%{state: state}), do: state in ["waiting", "typing"]
   def waiting?(_), do: false
   def open_relaunch(nil), do: nil
@@ -94,6 +103,27 @@ defmodule Foreman.QueuedNotes do
     |> Map.new(&{&1.request_id, &1})
   end
 
+  def question_versions(ids) do
+    Repo.all(
+      from n in Note,
+        where: n.request_id in ^ids and n.kind == "card_question",
+        order_by: n.id,
+        select: {n.request_id, {n.id, n.state}}
+    )
+    |> Map.new()
+  end
+
+  @doc "The latest card question, including its stored delivery result."
+  def question_for_request(request_id) do
+    Repo.one(
+      from n in Note,
+        where: n.request_id == ^request_id and n.kind == "card_question",
+        order_by: [desc: n.id],
+        limit: 1,
+        preload: :coordinator
+    )
+  end
+
   def for_subject(subject_id) do
     Repo.all(
       from n in Note,
@@ -101,6 +131,20 @@ defmodule Foreman.QueuedNotes do
         order_by: [desc: n.id],
         preload: :coordinator
     )
+  end
+
+  @doc "Cancel a card's waiting questions in the transaction that closes it."
+  def card_closed(request_id) do
+    transaction(fn ->
+      Repo.all(
+        from n in Note,
+          where:
+            n.request_id == ^request_id and n.kind == "card_question" and n.state == "waiting",
+          order_by: n.id,
+          lock: "FOR UPDATE"
+      )
+      |> Enum.each(&move(&1, {:tick, %{card_closed: true}}, DateTime.utc_now(), []))
+    end)
   end
 
   def withdraw(id) do
@@ -314,6 +358,19 @@ defmodule Foreman.QueuedNotes do
           note
           |> Ecto.Changeset.change([state: to_string(next), updated_at: now] ++ changes)
           |> Repo.update!()
+
+        if updated.kind == "card_question" and is_binary(updated.request_id) and
+             reason in [:entered, :card_closed] do
+          Repo.insert!(%Foreman.CardMessage{
+            request_id: updated.request_id,
+            author: if(reason == :entered, do: "ryan", else: "foreman · Board"),
+            body:
+              if(reason == :entered,
+                do: question_text(updated),
+                else: "Not sent: the card was answered first."
+              )
+          })
+        end
 
         if reason not in [:claim, :release], do: notify(updated, notifier(opts))
         updated

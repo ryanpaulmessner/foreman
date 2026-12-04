@@ -38,7 +38,9 @@ defmodule Foreman.GuardedDeliveryTest do
       |> asked_by(row)
 
     opts = script([box(""), box(""), box("other typing")])
-    assert Foreman.CardMessages.ask(request.id, "hello", opts) == {:error, :tmux_unavailable}
+    assert {:ok, note} = Foreman.CardMessages.ask(request.id, "hello")
+    Foreman.QueuedNotes.run(opts)
+    assert Foreman.QueuedNotes.get(note.id).state == "not_entered"
     assert_receive {:keys, args}
     assert List.last(args) == "[card question #{request.id}] hello"
     refute_receive {:keys, _}
@@ -230,7 +232,9 @@ defmodule Foreman.GuardedDeliveryTest do
             |> Repo.insert!()
             |> asked_by(row)
 
-          assert Foreman.CardMessages.ask(request.id, "hello", opts) == {:error, :prompt_busy}
+          assert {:ok, note} = Foreman.CardMessages.ask(request.id, "hello")
+          Foreman.QueuedNotes.run(opts)
+          assert Foreman.QueuedNotes.get(note.id).state == "waiting"
       end
 
       refute_receive {:keys, _}
