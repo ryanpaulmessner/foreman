@@ -119,7 +119,7 @@ Mockup: https://claude.ai/artifact/PVy8QRMD668iZvRELPuLbe
 | Empty | The box and Send, as today. Send is on for every live session (today: only idle or waiting on a question). |
 | Waiting to send | Under the box: "Waiting to send: <session> is working." with Cancel. One waiting message at a time; the box is off until it is sent or cancelled. |
 | Sent | "Sent <time> ago." for 10 s, then the empty state. |
-| Sent, not started / Not entered / Session ended | The same copy as on the card. |
+| Sent, not started / Not entered / Session ended | The same copy as on the card, with "message" in place of "question" (changed on 2026-12-04, found in the review of fm-jsa.5: "question" read wrong on this page). |
 
 **Sessions page, Note to all coordinators**
 
