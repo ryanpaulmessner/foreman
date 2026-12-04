@@ -1,25 +1,43 @@
 defmodule ForemanWeb.CardQuestionLine do
-  @moduledoc "A card question's stored queue result."
+  @moduledoc """
+  A queued message's stored result: a card question on Needs you, or Send message on the
+  session page (safe-send UI states; the same copy for the same state). `base` and `key`
+  make the element ids; `copy` is the text the session-ended copy field holds.
+  """
   use ForemanWeb, :html
   alias Fluxon.Components.Button
 
   attr :note, :map, required: true
   attr :prefix, :string, default: ""
   attr :event, :string, default: "resolve"
+  attr :base, :string, default: "card-question"
+  attr :key, :string, default: nil, doc: "id suffix and phx-value-id; the card id by default"
+  attr :copy, :string, default: nil, doc: "copy field value; the tagged card question by default"
 
   def line(assigns) do
-    assigns = assign(assigns, name: assigns.note.coordinator.name, id: assigns.note.request_id)
+    note = assigns.note
+    id = assigns.key || note.request_id
+
+    assigns =
+      assign(assigns,
+        name: note.coordinator.name,
+        id: id,
+        dom: assigns.prefix <> assigns.base,
+        copy:
+          assigns.copy ||
+            "[card question #{note.request_id}] " <> Foreman.QueuedNotes.question_text(note)
+      )
 
     ~H"""
     <ForemanWeb.StatusLine.status_line
       :if={@note.state in ["waiting", "typing"]}
-      id={@prefix <> "card-question-waiting-" <> @id}
+      id={@dom <> "-waiting-" <> @id}
       kind={:info}
     >
       Waiting to send: {@name} is working.
       <Button.button
         :if={@note.state == "waiting"}
-        id={@prefix <> "card-question-cancel-" <> @id}
+        id={@dom <> "-cancel-" <> @id}
         type="button"
         size="xs"
         variant="outline"
@@ -33,7 +51,7 @@ defmodule ForemanWeb.CardQuestionLine do
     </ForemanWeb.StatusLine.status_line>
     <ForemanWeb.StatusLine.status_line
       :if={@note.state in ["sent_not_started", "not_entered", "failed_while_typing", "session_ended"]}
-      id={@prefix <> "card-question-result-" <> @id}
+      id={@dom <> "-result-" <> @id}
       kind={if(@note.state == "sent_not_started", do: :info, else: :error)}
     >
       <%= case @note.state do %>
@@ -48,7 +66,7 @@ defmodule ForemanWeb.CardQuestionLine do
       <% end %>
       <Button.button
         :if={@note.state != "session_ended"}
-        id={@prefix <> "card-question-focus-" <> @id}
+        id={@dom <> "-focus-" <> @id}
         type="button"
         size="xs"
         variant="outline"
@@ -61,8 +79,8 @@ defmodule ForemanWeb.CardQuestionLine do
     </ForemanWeb.StatusLine.status_line>
     <ForemanWeb.CopyField.copy_field
       :if={@note.state == "session_ended"}
-      id={@prefix <> "card-question-copy-" <> @id}
-      value={"[card question #{@id}] " <> Foreman.QueuedNotes.question_text(@note)}
+      id={@dom <> "-copy-" <> @id}
+      value={@copy}
       label="Question to copy"
     />
     """

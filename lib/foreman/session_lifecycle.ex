@@ -67,6 +67,7 @@ defmodule Foreman.SessionLifecycle do
     :request,
     :clear,
     :send,
+    :queue,
     :show,
     :save,
     :stop,
@@ -104,10 +105,10 @@ defmodule Foreman.SessionLifecycle do
   transition(:prompt_cleared, from: :waiting_permission, to: :working, do: [clear: :request])
 
   transition(:continue, from: :waiting_usage_limit, to: :stay, do: [send: :continue])
-  # The page's live controls (Decision 17): Focus in every live state; Send message only
-  # where typing does not interrupt the agent.
+  # The page's live controls (Decision 17): Focus in every live state. Send message too
+  # (safe-send): the message queue types it only when the agent can take it.
   transition(:focus, from: :live, to: :stay, do: [show: :pane])
-  transition(:message, from: [:idle, :waiting_question], to: :stay, do: [send: :message])
+  transition(:message, from: :live, to: :stay, do: [queue: :message])
 
   transition(:resume_on_model,
     from: :waiting_usage_limit,

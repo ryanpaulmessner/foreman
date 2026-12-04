@@ -90,11 +90,12 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
     assert has_element?(view, "#session-controls #session-stop")
     refute has_element?(view, "#session-control-park")
-    refute has_element?(view, "#session-message-form")
+    assert has_element?(view, "#session-message-form")
 
     assert view |> element("#session-unavailable") |> render() =~
-             "Answer on the card (No card is open.) · Continue (Only after a usage limit.) · " <>
-               "Send message (The agent is working. A message now interrupts it.)"
+             "Answer on the card (No card is open.) · Continue (Only after a usage limit.)"
+
+    refute has_element?(view, "#session-unavailable", "Send message")
   end
 
   test "a usage limit puts Continue in the next-step panel; Answer moves to the controls", %{
@@ -112,11 +113,8 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
     assert has_element?(view, "#session-controls #session-control-answer")
 
-    assert has_element?(
-             view,
-             "#session-unavailable",
-             "Send message (Use Continue at a usage limit.)"
-           )
+    assert has_element?(view, "#session-message-form")
+    refute has_element?(view, "#session-unavailable", "Send message")
   end
 
   test "a permission prompt puts Focus terminal in the panel", %{conn: conn} do
@@ -275,7 +273,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
            )
   end
 
-  test "Send message types the line, and an empty one asks for text", %{conn: conn} do
+  test "Send message queues the line, and an empty one asks for text", %{conn: conn} do
     tmux("%5")
 
     row =
@@ -290,9 +288,10 @@ defmodule ForemanWeb.SessionControlsLiveTest do
     assert has_element?(view, "#session-message-form", "Enter a message.")
 
     view |> form("#session-message-form", message: %{text: "Check the build"}) |> render_submit()
-    assert has_element?(view, "#session-result", "Sent to epic.")
+    assert has_element?(view, "[id^='session-message-waiting-']", "Waiting to send: epic")
     refute has_element?(view, "#session-message-form input[value='Check the build']")
-    assert_received {:tmux, [_, _, _, "send-keys", "-t", "%5", "-l", "--", "Check the build"]}
+    refute_received {:tmux, [_, _, _, "send-keys" | _]}
+    assert %{state: "waiting", text: "Check the build"} = Foreman.SessionMessages.latest(row.id)
   end
 
   test "tmux does not answer: the panel says so and Try again now reads again", %{conn: conn} do

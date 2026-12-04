@@ -9,7 +9,8 @@ defmodule Foreman.SessionControls do
 
   `run/4` fires the control's event through `Foreman.AgentSessions.fire/3` and runs the
   machine's effects on the row's own pane (`Foreman.SessionPane`), never on a window:
-  Focus shows the pane, Send message types one line through the existing reply path,
+  Focus shows the pane, Send message puts one line in the message queue
+  (`Foreman.SessionMessages`), which types it when the agent can take it,
   Continue types `continue` and Enter, Park and Stop save the capture and then close only
   that pane. Park and Stop run their effects inside the transaction that ends the row, so
   a failed capture or close leaves the row live.
@@ -146,12 +147,6 @@ defmodule Foreman.SessionControls do
   end
 
   defp reason(:continue, _), do: "Only after a usage limit."
-  defp reason(:message, :waiting_usage_limit), do: "Use Continue at a usage limit."
-
-  defp reason(:message, :waiting_permission),
-    do: "Answer the permission prompt in the terminal first."
-
-  defp reason(:message, _), do: "The agent is working. A message now interrupts it."
 
   @doc """
   Runs `control` (`:focus`, `:message`, `:continue`, `:park` or `:stop`) on `row`. The
@@ -160,10 +155,23 @@ defmodule Foreman.SessionControls do
   `params` holds `text` for `:message`. Returns `:ok`, `{:ok, :no_client}` (Focus with no
   attached terminal) or `{:error, reason}`: `:invalid` (not available in this state),
   `:tmux_unavailable`, `:window_gone`, `:pane_changed`, `:prompt_busy`, `:answer_required`
-  (an empty message), `:not_found` or the preview's refusal. Options go to tmux (`:runner`,
+  (an empty message), `:message_waiting` (one message already waits), `:not_found` or the
+  preview's refusal. Options go to tmux (`:runner`,
   `:key_delay`).
   """
   def run(row, control, params \\ %{}, opts \\ [])
+
+  # Send message puts the text in the message queue (safe-send); it types nothing now.
+  def run(%AgentSession{} = row, :message, params, opts) do
+    with :ok <- Foreman.Preview.allow_external_write(),
+         :ok <- text(:message, params),
+         %AgentSession{} = row <- AgentSessions.get(row.id) || {:error, :not_found},
+         {:ok, _pane} <- SessionPane.resolve(row, opts),
+         {:ok, _note} <-
+           Foreman.SessionMessages.send(row, params["text"] || params[:text], opts) do
+      :ok
+    end
+  end
 
   def run(%AgentSession{} = row, control, params, opts) when control in @controls do
     with :ok <- Foreman.Preview.allow_external_write(),
@@ -217,14 +225,6 @@ defmodule Foreman.SessionControls do
       {:error, :no_client} -> {:ok, :no_client}
       other -> other
     end
-  end
-
-  defp effect({:send, :message}, row, pane, params, opts) do
-    Foreman.SessionTmux.reply_source(
-      SessionPane.source(row, pane),
-      params["text"] || params[:text],
-      opts
-    )
   end
 
   defp effect({:send, :continue}, _row, pane, _params, opts), do: SessionPane.continue(pane, opts)
