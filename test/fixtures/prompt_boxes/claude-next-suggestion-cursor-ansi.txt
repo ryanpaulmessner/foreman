@@ -1,0 +1,23 @@
+
+[38;2;255;255;255m⏺[39m The session page message arrived.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mChurned for 0s · done 12:19 PM[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mReply with one short line: the session page message arrived.[39m
+
+[38;2;255;255;255m[49m⏺[39m The session page message arrived.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mSautéed for 0s · done 12:20 PM[39m
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mReply with one short line: the session page message arrived.[39m
+
+[38;2;255;255;255m[49m⏺[39m The session page message arrived.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mSautéed for 0s · done 12:39 PM[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7mR[0;2meply with one short line: the session page message arrived.[0m
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;2;255;193;7m⏵⏵ auto mode on[38;2;153;153;153m (shift+tab to cycle)[39m                                                                  [38;2;153;153;153mcontrol this session from your phone · [38;2;177;185;249m/remote-control[39m
+
+

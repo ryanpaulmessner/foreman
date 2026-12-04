@@ -1,0 +1,22 @@
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mWorked for 0s · done 2:14 PM[39m                                                  
+
+[38;2;153;153;153m[48;2;55;55;55m❯ [38;2;255;255;255mGive a short plan for a CLI todo app in Python. Do not write files or use [39m    
+  [38;2;255;255;255mtools.[39m                                                                        
+[49m                                                                                
+[38;2;255;255;255m⏺[39m 1. [1mCommands:[0m [38;2;177;185;249madd[39m, [38;2;177;185;249mlist[39m, [38;2;177;185;249mdone[39m, [38;2;177;185;249mdelete[39m, parsed with [38;2;177;185;249margparse[39m subcommands.       
+  2. [1mStorage:[0m a JSON file (e.g. [38;2;177;185;249m~/.todo.json[39m) holding tasks with [38;2;177;185;249mid[39m, [38;2;177;185;249mtitle[39m and
+     [38;2;177;185;249mdone[39m.
+  3. [1mStructure:[0m separate load/save functions, one function per command, and a
+     [38;2;177;185;249mmain()[39m that dispatches.
+  4. [1mEdge cases:[0m handle a missing or corrupt file and unknown IDs.              
+  5. [1mTesting:[0m use [38;2;177;185;249mpytest[39m with a temporary storage path.
+  6. [1mPackaging:[0m add a [38;2;177;185;249mpyproject.toml[39m entry point so it runs as [38;2;177;185;249mtodo[39m.
+
+[38;2;153;153;153m✻[39m [38;2;153;153;153mSautéed for 1s · done 2:14 PM[39m                                                 
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7mw[0m                                                      
+[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────
+[39m  [38;2;255;193;7m⏵⏵[39m [38;2;255;193;7mauto[39m [38;2;255;193;7mmode[39m [38;2;255;193;7mon[38;2;153;153;153m (shift+tab[39m [38;2;153;153;153mto[39m [38;2;153;153;153mcycle)
+
