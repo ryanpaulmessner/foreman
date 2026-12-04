@@ -77,6 +77,14 @@ defmodule Foreman.SessionStatusRules do
     end)
   end
 
+  @doc "The current screen region read by a stored rule, even if it no longer matches."
+  def read_region(screen, rule_id) do
+    case Enum.find(@rules, &(&1["id"] == rule_id)) do
+      nil -> []
+      rule -> region(lines(screen), rule["region"])
+    end
+  end
+
   defp region(lines, %{"above_prompt" => count}) do
     case prompt_box(lines) do
       nil -> []

@@ -817,10 +817,10 @@ Flag sets: board. Also accepts `--help`.
 
 ### session explain
 
-Explain the status of a saved screen offline; live-session names are not supported.
+Explain a live session through the board, or a saved screen offline. Never queued.
 
 ```text
-foreman session explain --file <screen.txt> --title <title> --harness <claude|pi> [--command <command>] [--json]
+foreman session explain <name> [--json] | --file <screen.txt> --title <title> --harness <claude|pi> [--command <command>] [--json]
 ```
 
 Flag sets: session_explain. Also accepts `--help`.
@@ -1127,9 +1127,9 @@ Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling s
 
 ### session_explain flags
 
-- `--file` (string): Read a saved UTF-8 screen from this file (required).
-- `--title` (string): Terminal title for the observation (required).
-- `--harness` (string): Agent harness: claude or pi (required).
+- `--file` (string): Read a saved UTF-8 screen offline instead of a live session.
+- `--title` (string): Terminal title (required with --file).
+- `--harness` (string): Agent harness: claude or pi (required with --file).
 - `--command` (string): Foreground command; defaults to the harness name.
 - `--json` (boolean): Print the decision as JSON.
 

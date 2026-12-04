@@ -104,7 +104,7 @@ defmodule Foreman.CLI do
         Foreman.CLIHelp.run(tl(args))
 
       Enum.take(args, 2) == ["session", "explain"] ->
-        Foreman.SessionExplainCLI.run(Enum.drop(args, 2))
+        Foreman.SessionExplainCLI.run(Enum.drop(args, 2), opts)
 
       List.first(args) == "coordinator" ->
         Foreman.CoordinatorCLI.run(tl(args), opts)

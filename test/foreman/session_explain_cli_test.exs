@@ -30,7 +30,7 @@ defmodule Foreman.SessionExplainCLITest do
   test "missing files and invalid arguments fail without falling through to the board" do
     for args <- [
           [],
-          ["some-session"],
+          ["some-session", "extra"],
           ["--unknown"],
           ["--file", "missing-screen", "--title", "", "--harness", "claude"],
           [
@@ -49,6 +49,51 @@ defmodule Foreman.SessionExplainCLITest do
       assert is_binary(message)
       refute output =~ "warning"
     end
+  end
+
+  test "live explain requests the board and prints text and JSON" do
+    response = %{
+      "status" => "waiting",
+      "kind" => "permission",
+      "signal" => "rule",
+      "signal_order" => 3,
+      "rule_id" => "bash_permission",
+      "title" => "Claude",
+      "matched_lines" => ["Do you want to proceed?", "❯ 1. Yes"]
+    }
+
+    http = fn request, _ ->
+      assert request["action"] == "session_explain"
+      assert request["name"] == "build-one"
+      {:ok, %{status: 200, body: response}}
+    end
+
+    text =
+      capture_io(fn -> assert CLI.run(["session", "explain", "build-one"], http: http) == 0 end)
+
+    assert text =~ "Signal: 3 (rule)"
+    assert text =~ "Rule: bash_permission"
+    assert text =~ "❯ 1. Yes"
+
+    json =
+      capture_io(fn ->
+        assert CLI.run(["session", "explain", "build-one", "--json"], http: http) == 0
+      end)
+
+    assert Jason.decode!(json) == response
+  end
+
+  test "live explain is never queued when the board is down" do
+    output =
+      capture_io(fn ->
+        assert CLI.run(["session", "explain", "build-one", "--json"],
+                 http: fn _, _ -> {:error, :not_sent} end,
+                 spool: fn _ -> flunk("a read must never spool") end
+               ) == 0
+      end)
+
+    assert %{"kind" => "unavailable", "warning" => warning} = Jason.decode!(output)
+    assert warning =~ "command was not queued"
   end
 
   test "the current command can exclude Claude title and rule signals" do

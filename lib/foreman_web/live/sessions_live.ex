@@ -427,7 +427,12 @@ defmodule ForemanWeb.SessionsLive do
       |> Enum.map(fn row ->
         %{
           row: row,
-          facts: AgentSessions.label_facts(row),
+          facts:
+            Map.put(
+              AgentSessions.label_facts(row),
+              :pane_unreadable,
+              socket.assigns.connection == :tmux_error
+            ),
           cards: AgentSessions.open_cards(row.id)
         }
       end)
@@ -521,7 +526,11 @@ defmodule ForemanWeb.SessionsLive do
         %{
           id: row.id,
           row: row,
-          view: SessionState.view(AgentSessions.label_facts(row)),
+          view:
+            row
+            |> AgentSessions.label_facts()
+            |> Map.put(:pane_unreadable, socket.assigns.connection == :tmux_error)
+            |> SessionState.view(),
           children_live: false,
           coordinator: if(row.kind == "build", do: AgentSessions.coordinator(row)),
           title: Foreman.SessionHistory.title(row)
@@ -688,7 +697,12 @@ defmodule ForemanWeb.SessionsLive do
                 if @sessions_view == :grid, do: "bb-pinned-grid", else: "bb-panel bb-session-panel"
               }
             >
-              <div :for={{id, item} <- @streams.pinned_rows} id={id}>
+              <div
+                :for={{id, item} <- @streams.pinned_rows}
+                id={id}
+                data-key-row={if @sessions_view == :tree, do: "/sessions/#{item.id}"}
+                data-key-peek={if @sessions_view == :tree, do: item.id}
+              >
                 <%= if @sessions_view == :grid do %>
                   <SessionGrid.card
                     item={item}
@@ -780,7 +794,13 @@ defmodule ForemanWeb.SessionsLive do
               phx-update="stream"
               class={["bb-session-waiting", @waiting == :collapsed && "bb-session-waiting-capped"]}
             >
-              <div :for={{id, item} <- @streams.waiting_rows} id={id} class="bb-session-wait relative">
+              <div
+                :for={{id, item} <- @streams.waiting_rows}
+                id={id}
+                class="bb-session-wait relative"
+                data-key-row={item.href}
+                data-key-peek={item.row.id}
+              >
                 <.link navigate={item.href} class="bb-session-row-link" aria-label={item.action}>
                   <span class="sr-only">{item.action}</span>
                 </.link>
@@ -945,7 +965,13 @@ defmodule ForemanWeb.SessionsLive do
               phx-update="stream"
               hidden={@connection == :connecting or @sessions_view != :tree}
             >
-              <div :for={{id, item} <- @streams.rows} id={id} hidden={!item.group && item.hidden}>
+              <div
+                :for={{id, item} <- @streams.rows}
+                id={id}
+                hidden={!item.group && item.hidden}
+                data-key-row={if !item.group, do: "/sessions/#{item.id}"}
+                data-key-peek={if !item.group, do: item.id}
+              >
                 <%= if item.group do %>
                   <div id="sessions-unassigned" class="bb-session-unassigned">
                     <strong>Unassigned</strong><span>The board knows these sessions but not the coordinator that started them.</span>

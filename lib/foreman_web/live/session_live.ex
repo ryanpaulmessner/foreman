@@ -3,7 +3,7 @@ defmodule ForemanWeb.SessionLive do
   alias Foreman.{AgentSessions, RequestSource, SessionPage}
   alias Foreman.{SessionCaptures, SessionControlPanel, SessionControls, SessionHistory}
   alias Foreman.{SessionPane, SessionResume, SessionsConnection}
-  alias ForemanWeb.{AnsiHtml, PaneReader, RelativeTime, SessionState}
+  alias ForemanWeb.{AnsiHtml, PaneReader, SessionState}
   alias Fluxon.Components.Button
   import ForemanWeb.TicketDetail, only: [timestamp: 1]
 
@@ -258,10 +258,14 @@ defmodule ForemanWeb.SessionLive do
             :focus,
             :park
           ],
-          &(&1 != primary and on?(controls, &1))
+          &(&1 != primary and on?(controls, &1) and
+              not (&1 == :answer and rule_card?(socket.assigns.card)))
         )
     )
   end
+
+  # A card the board made from the screen is answered in the terminal, never on the board.
+  defp rule_card?(card), do: card != nil and card.facts["source"] == "rule"
 
   # The confirm and the result line close when the session changes under them.
   defp changed(%{assigns: %{row: row, panel_key: key}} = socket) do
@@ -530,6 +534,7 @@ defmodule ForemanWeb.SessionLive do
       on?(controls, :retry) -> :retry
       row.state == "waiting.usage_limit" and on?(controls, :continue) -> :continue
       row.state == "waiting.permission" and on?(controls, :focus) -> :focus
+      rule_card?(card) -> if(on?(controls, :focus), do: :focus)
       card -> :answer
       on?(controls, :resume) -> :resume
       on?(controls, :relaunch_build) -> :relaunch_build
@@ -593,7 +598,7 @@ defmodule ForemanWeb.SessionLive do
   defp not_checked(view, nil), do: view
 
   defp not_checked(view, at),
-    do: %{view | second: "not checked since " <> RelativeTime.format(at), at: at}
+    do: SessionState.unreadable(view, at)
 
   defp saved_line(%{reason: "exit"}, _), do: ", saved when the agent exited."
   defp saved_line(%{reason: "stop"}, _), do: ", saved when you pressed Stop."
@@ -723,14 +728,14 @@ defmodule ForemanWeb.SessionLive do
             <h1 id="session-heading" class="text-xl font-semibold">{@title}</h1>
             <div class="flex flex-wrap items-center gap-3 text-xs text-foreground-softer">
               <SessionState.badge
-                :if={!@tmux_down}
+                :if={!@tmux_down and @reader not in [:tmux_error, :retrying]}
                 id="session-state"
                 view={@state}
               />
-              <span :if={@tmux_down} class="bb-session-stale">
+              <span :if={@tmux_down or @reader in [:tmux_error, :retrying]} class="bb-session-stale">
                 <SessionState.badge
                   id="session-state"
-                  view={not_checked(@state, @tmux_at || @row.last_seen_at || @row.started_at)}
+                  view={not_checked(@state, @row.last_seen_at || @row.state_at || @row.started_at)}
                 />
               </span>
               <span class="font-mono">{@row.name}</span><span>{@source.role}</span>
@@ -799,6 +804,13 @@ defmodule ForemanWeb.SessionLive do
                     @coordinator
                   )}
                 </p>
+              <% @card && @card.facts["source"] == "rule" -> %>
+                <h2 class="font-semibold">
+                  {if @card.facts["reason"] == "permission",
+                    do: "It shows a permission dialog.",
+                    else: "It asks a question with options."}
+                </h2>
+                <p>Answer it in the terminal. The board does not type this answer.</p>
               <% @row.state == "waiting.permission" -> %>
                 <h2 class="font-semibold">It waits for a permission answer in the terminal.</h2>
               <% @row.state == "waiting.usage_limit" -> %>

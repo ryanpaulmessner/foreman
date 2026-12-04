@@ -1,11 +1,46 @@
 defmodule Foreman.SessionExplainCLI do
-  @moduledoc "Offline explanation of a saved session screen."
+  @moduledoc "Read-only explanations of live sessions and saved screens."
   @switches [file: :string, title: :string, harness: :string, command: :string, json: :boolean]
-  @usage "usage: foreman session explain --file <screen.txt> --title <title> --harness claude|pi [--command <command>] [--json]"
+  @usage "usage: foreman session explain <name> [--json] | --file <screen.txt> --title <title> --harness claude|pi [--command <command>] [--json]"
 
-  def run(args) do
+  def run(args, transport \\ []) do
     {opts, rest, invalid} = OptionParser.parse(args, strict: @switches)
 
+    case {rest, invalid, Keyword.drop(opts, [:json])} do
+      {[name], [], []} -> live(name, opts, transport)
+      _ -> offline(opts, rest, invalid)
+    end
+  end
+
+  defp live(name, opts, transport) do
+    {code, body} =
+      Foreman.CLITransport.deliver(%{"action" => "session_explain", "name" => name}, transport)
+
+    cond do
+      opts[:json] ->
+        IO.puts(Jason.encode!(body))
+
+      body["warning"] ->
+        IO.puts(:stderr, body["warning"])
+
+      true ->
+        IO.puts(
+          format(%{
+            status: body["status"],
+            kind: body["kind"],
+            signal: body["signal"],
+            signal_order: body["signal_order"],
+            rule_id: body["rule_id"],
+            title: body["title"],
+            matched_lines: body["matched_lines"]
+          })
+        )
+    end
+
+    code
+  end
+
+  defp offline(opts, rest, invalid) do
     with {[], []} <- {rest, invalid},
          file when is_binary(file) <- opts[:file],
          title when is_binary(title) <- opts[:title],
@@ -23,7 +58,7 @@ defmodule Foreman.SessionExplainCLI do
           now: 0
         })
 
-      result = Map.merge(result, %{title: title, signal_order: order(result)})
+      result = Foreman.SessionExplain.decorate(result, title)
       IO.puts(if opts[:json], do: Jason.encode!(result), else: format(result))
       0
     else
@@ -32,13 +67,6 @@ defmodule Foreman.SessionExplainCLI do
       _ -> error(opts, @usage)
     end
   end
-
-  defp order(%{signal: :report}), do: 1
-  defp order(%{signal: :title, status: :working}), do: 2
-  defp order(%{signal: :rule, status: :working}), do: 2
-  defp order(%{signal: :rule}), do: 3
-  defp order(%{signal: :screen}), do: 4
-  defp order(%{signal: :activity}), do: 5
 
   defp format(result) do
     [

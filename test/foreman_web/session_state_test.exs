@@ -23,6 +23,31 @@ defmodule ForemanWeb.SessionStateTest do
     assert view(Map.put(done, :state, "ended")).label == "Ended"
   end
 
+  test "screen evidence keeps the review handoff detail" do
+    result =
+      view(%{
+        state: "idle",
+        status_signal: "screen",
+        stage: :reported,
+        round: 2,
+        coordinator: "lead"
+      })
+
+    assert result.second == "Round 2 report · lead reviews · screen"
+  end
+
+  test "screen evidence keeps an unrelated open card's detail" do
+    result = view(%{state: "working", status_signal: "rule", open_cards: 1, card_at: @hour_ago})
+    assert result.second == "1 card · 1 h ago · screen"
+  end
+
+  test "rule evidence preserves a snoozed card's return time" do
+    result = view(%{state: "waiting.permission", status_signal: "rule", snoozed_until: @now})
+    assert result.second =~ "snoozed until"
+    assert result.second =~ "seen on screen"
+    assert result.at == @now
+  end
+
   test "an ISO reset time uses relative time and preserves its hover timestamp" do
     result = view(%{state: "waiting.usage_limit", reset_at: "2026-11-04T14:00:00Z"})
     assert result.second == "Usage limit · resets in 2 h"

@@ -233,10 +233,11 @@ defmodule Foreman.CLIHelpTest do
     assert capture_io(fn -> assert Foreman.CLI.run(~w(session report --help)) == 0 end) == output
   end
 
-  test "session explain help describes only the offline parser flags" do
+  test "session explain help describes live names and offline flags" do
     output = capture_io(fn -> assert Foreman.CLI.run(["help", "session", "explain"]) == 0 end)
     assert output =~ "saved screen"
-    assert output =~ "Usage: foreman session explain --file"
+    assert output =~ "Usage: foreman session explain <name> [--json]"
+    assert output =~ "--file <screen.txt>"
     for flag <- ~w(file title harness command json help), do: assert(output =~ "--#{flag}")
     refute output =~ "--project"
     refute output =~ "--pane"

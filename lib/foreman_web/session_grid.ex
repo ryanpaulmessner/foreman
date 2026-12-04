@@ -18,6 +18,8 @@ defmodule ForemanWeb.SessionGrid do
     ~H"""
     <article
       id={"#{@prefix}grid-card-#{@item.id}"}
+      data-key-row={"/sessions/#{@item.id}"}
+      data-key-peek={@item.id}
       data-grid-live={if !@dead and @preview, do: @item.id}
       data-color={@item.view.color}
       class={["bb-grid-card", @dead && "bb-grid-ended"]}
