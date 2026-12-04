@@ -44,6 +44,11 @@ defmodule ForemanWeb.SessionGrid do
             prefix={@prefix <> "grid-"}
           />
           <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
+          <ForemanWeb.SessionActions.snooze
+            row={@item.row}
+            view={@item.view}
+            prefix={@prefix <> "grid-"}
+          />
           <ForemanWeb.Panels.button
             id={"#{@prefix}grid-peek-#{@item.id}"}
             session_id={@item.id}

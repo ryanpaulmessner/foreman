@@ -39,6 +39,7 @@ defmodule ForemanWeb.SessionsLive do
      |> stream_configure(:waiting_rows, dom_id: &"waiting-#{&1.id}")
      |> stream_configure(:done_rows, dom_id: &"done-#{&1.id}")
      |> stream_configure(:pinned_rows, dom_id: &"pinned-row-#{&1.id}")
+     |> stream_configure(:snoozed_rows, dom_id: &"snoozed-row-#{&1.id}")
      |> refresh()}
   end
 
@@ -152,6 +153,28 @@ defmodule ForemanWeb.SessionsLive do
 
       {:error, _} ->
         {:noreply, assign(socket, :result, {:error, "Could not change the mark. Try again."})}
+    end
+  end
+
+  def handle_event("snooze-session", %{"id" => id, "preset" => preset}, socket) do
+    now = DateTime.utc_now()
+
+    choice =
+      Enum.find(Foreman.Snoozes.choices(now, ForemanWeb.SnoozeUI.timezone()), &(&1.key == preset))
+
+    case choice && snooze_session(id, choice.until, now) do
+      {:ok, _} ->
+        {:noreply, socket |> assign(:result, nil) |> refresh()}
+
+      _ ->
+        {:noreply, socket |> assign(:result, {:error, "Not snoozed. Try again."}) |> refresh()}
+    end
+  end
+
+  def handle_event("wake-session", %{"id" => id}, socket) do
+    case Foreman.Snoozes.wake("session", id) do
+      {:ok, _} -> {:noreply, refresh(socket)}
+      _ -> {:noreply, socket |> assign(:result, {:error, "Not woken. Try again."}) |> refresh()}
     end
   end
 
@@ -399,6 +422,13 @@ defmodule ForemanWeb.SessionsLive do
 
   defp tmux_opts, do: Application.get_env(:foreman, :session_tree_tmux, [])
 
+  defp snooze_session(id, until, now) do
+    Foreman.Snoozes.put("session", id, until, now: now)
+  rescue
+    e ->
+      if Repo.unavailable?(e), do: {:error, :database}, else: reraise(e, __STACKTRACE__)
+  end
+
   defp note_form(text \\ "") do
     {%{text: text}, %{text: :string}} |> Ecto.Changeset.change() |> to_form(as: :note)
   end
@@ -442,6 +472,7 @@ defmodule ForemanWeb.SessionsLive do
 
   defp refresh(socket) do
     pinned = AgentSessions.pinned()
+    untils = Foreman.Snoozes.session_untils()
 
     entries =
       Repo.all(AgentSession)
@@ -450,7 +481,7 @@ defmodule ForemanWeb.SessionsLive do
           row: row,
           facts:
             Map.put(
-              AgentSessions.label_facts(row),
+              AgentSessions.label_facts(row, session_untils: untils),
               :pane_unreadable,
               socket.assigns.connection == :tmux_error
             ),
@@ -522,6 +553,8 @@ defmodule ForemanWeb.SessionsLive do
       end
 
     grid_rows = rows |> Enum.reject(& &1.group) |> Map.new(&{&1.id, &1.row})
+    snoozed_ids = MapSet.new(tree.snoozed, & &1.id)
+    shown_pins = Enum.reject(pinned, &MapSet.member?(snoozed_ids, &1.id))
 
     socket
     |> assign(
@@ -537,6 +570,8 @@ defmodule ForemanWeb.SessionsLive do
         |> Ecto.Changeset.change()
         |> to_form(as: :filter),
       pinned_count: length(pinned),
+      pinned_shown: length(shown_pins),
+      snoozed_count: length(tree.snoozed),
       ended_count: tree.ended_count,
       waiting_count: length(tree.waiting),
       done_count: Enum.count(rows, &(not &1.group and &1.view.label == "Done")),
@@ -544,13 +579,13 @@ defmodule ForemanWeb.SessionsLive do
     )
     |> stream(
       :pinned_rows,
-      Enum.map(pinned, fn row ->
+      Enum.map(shown_pins, fn row ->
         %{
           id: row.id,
           row: row,
           view:
             row
-            |> AgentSessions.label_facts()
+            |> AgentSessions.label_facts(session_untils: untils)
             |> Map.put(:pane_unreadable, socket.assigns.connection == :tmux_error)
             |> SessionState.view(),
           children_live: false,
@@ -563,6 +598,7 @@ defmodule ForemanWeb.SessionsLive do
     |> stream(:grid_items, grid, reset: true)
     |> stream(:rows, rows, reset: true)
     |> stream(:waiting_rows, tree.waiting, reset: true)
+    |> stream(:snoozed_rows, tree.snoozed, reset: true)
     |> stream(:done_rows, Enum.filter(rows, &(not &1.group and &1.view.label == "Done")),
       reset: true
     )
@@ -709,9 +745,9 @@ defmodule ForemanWeb.SessionsLive do
               {if view == :tree, do: "Tree", else: "Grid"}
             </button>
           </div>
-          <section :if={@pinned_count > 0} id="pinned-group" class="bb-pinned-group mb-4">
+          <section :if={@pinned_shown > 0} id="pinned-group" class="bb-pinned-group mb-4">
             <h2 class="font-semibold mb-2">
-              Pinned <span class="text-foreground-softer">{@pinned_count}</span>
+              Pinned <span class="text-foreground-softer">{@pinned_shown}</span>
             </h2>
             <div
               id="pinned-sessions"
@@ -786,6 +822,11 @@ defmodule ForemanWeb.SessionsLive do
                         prefix="pinned-"
                       />
                       <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
+                      <ForemanWeb.SessionActions.snooze
+                        row={item.row}
+                        view={item.view}
+                        prefix="pinned-"
+                      />
                       <ForemanWeb.Panels.button
                         id={"pinned-peek-#{item.id}"}
                         session_id={item.id}
@@ -1076,6 +1117,7 @@ defmodule ForemanWeb.SessionsLive do
                     <div class="bb-session-actions">
                       <ForemanWeb.SessionActions.seen row={item.row} view={item.view} />
                       <ForemanWeb.SessionActions.pin row={item.row} />
+                      <ForemanWeb.SessionActions.snooze row={item.row} view={item.view} />
                       <ForemanWeb.Panels.button
                         id={"peek-#{item.id}"}
                         session_id={item.id}
@@ -1104,6 +1146,50 @@ defmodule ForemanWeb.SessionsLive do
               </div>
             </div>
           </section>
+          <details
+            :if={@snoozed_count > 0}
+            id="snoozed-sessions"
+            class="mt-4 rounded-xl border border-base"
+            phx-mounted={JS.ignore_attributes("open")}
+          >
+            <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-foreground-softer">
+              Snoozed <span id="snoozed-count">{@snoozed_count}</span>
+            </summary>
+            <div
+              id="snoozed-session-rows"
+              phx-update="stream"
+              class="divide-y divide-base border-t border-base"
+            >
+              <div
+                :for={{id, item} <- @streams.snoozed_rows}
+                id={id}
+                class="relative flex flex-wrap items-center gap-3 px-4 py-2 text-sm"
+                data-key-row={~p"/sessions/#{item.id}"}
+                data-key-peek={item.id}
+              >
+                <.link
+                  navigate={~p"/sessions/#{item.id}"}
+                  class="min-w-0 flex-1 truncate font-mono text-xs hover:underline"
+                  title={item.row.name}
+                >
+                  {item.row.name}
+                </.link>
+                <span id={"snoozed-until-#{item.id}"} class="text-xs text-foreground-softer">
+                  until <ForemanWeb.SnoozeUI.time at={item.until} />
+                </span>
+                <button
+                  id={"wake-session-#{item.id}"}
+                  type="button"
+                  class="bb-tbtn"
+                  phx-click="wake-session"
+                  phx-value-id={item.id}
+                  aria-label={"Wake #{item.row.name}"}
+                >
+                  Wake
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
         <SessionGrid.observer />
         <div

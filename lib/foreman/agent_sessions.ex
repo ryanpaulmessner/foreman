@@ -302,11 +302,25 @@ defmodule Foreman.AgentSessions do
             )
             |> Repo.update!()
 
+          snooze_follows(row)
           changed(row)
           {:ok, row, effects}
         end
     end
   end
+
+  # sessions-polish decision 6: a session that waits on Ryan is never hidden by a session
+  # snooze, so the step that moves it to waiting wakes the snooze; a session that ends
+  # closes it. Same transaction as the state write; the snooze row is the only write.
+  defp snooze_follows(%AgentSession{} = row) do
+    cond do
+      row.ended_at -> {:ok, _} = Foreman.Snoozes.wake("session", row.id, :closed)
+      String.starts_with?(row.state, "waiting.") -> wake_early(row.id)
+      true -> :ok
+    end
+  end
+
+  defp wake_early(id), do: {:ok, _} = Foreman.Snoozes.wake("session", id, :changed)
 
   defp resumed_phase(row, event) when event in [:resume, :resume_on_model] do
     {phase, []} = SessionFinish.step(SessionFinish.load(row.finish_phase), :resume, %{})
@@ -499,6 +513,8 @@ defmodule Foreman.AgentSessions do
       end
 
     fire(id, event)
+    # Any open card waits on Ryan, whatever state the step left.
+    wake_early(id)
     :ok
   end
 
@@ -528,9 +544,10 @@ defmodule Foreman.AgentSessions do
   @doc """
   What the shared state function (`ForemanWeb.SessionState.view/2`) reads for a row: its
   state and times, its open cards, its ticket's stage and, for a live build, when its
-  coordinator ended (R8).
+  coordinator ended (R8), and when its open session snooze ends (sessions-polish decision 6).
+  `:session_untils` passes the open session snoozes already read for a whole page.
   """
-  def label_facts(%AgentSession{} = row) do
+  def label_facts(%AgentSession{} = row, opts \\ []) do
     cards = open_cards(row.id)
     limit = Enum.find(cards, &(&1.facts["reason"] == "usage_limit"))
     parent = if row.parent_id && is_nil(row.ended_at), do: get(row.parent_id)
@@ -546,6 +563,11 @@ defmodule Foreman.AgentSessions do
       kind: row.kind,
       open_cards: length(cards),
       snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
+      session_snoozed_until:
+        case Keyword.fetch(opts, :session_untils) do
+          {:ok, untils} -> Map.get(untils, row.id)
+          :error -> Foreman.Snoozes.session_until(row.id)
+        end,
       timezone: Foreman.Snoozes.timezone(),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
       stage: if(row.project && row.ticket, do: stage(row.project, row.ticket)),
@@ -680,6 +702,7 @@ defmodule Foreman.AgentSessions do
               end
 
             updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
+            if stored != row.state, do: snooze_follows(updated)
 
             if :output_changed in events,
               do: Foreman.QueuedNotes.observe_target(updated.id, now: at)

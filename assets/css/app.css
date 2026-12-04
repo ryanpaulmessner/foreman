@@ -66,7 +66,7 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-wait { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border: 1px solid var(--border-base); border-left: 3px solid var(--primary); border-radius: 8px; background: var(--surface); min-width: 0; transition: background .15s; }
 .bb-session-wait.bb-session-done { border-left-color: var(--success); }
 .bb-session-wait:hover { background: var(--background-sunken); }
-.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 140px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
+.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 176px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
 .bb-session-row:hover { background: var(--background-sunken); }
 .bb-session-row-link { position: absolute; inset: 0; z-index: 1; }
 .bb-session-row-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -77,30 +77,40 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-state { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .bb-session-state > span:first-child { align-items: flex-start; flex-direction: column; gap: 1px; max-width: 100%; }
 .bb-sessions .bb-session-focus { position: relative; z-index: 2; width: 32px; height: 32px; }
-.bb-session-actions { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 32px); align-items: center; gap: 4px; width: 140px; flex-shrink: 0; }
+.bb-session-actions { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(5, 32px); align-items: center; gap: 4px; width: 176px; flex-shrink: 0; }
 .bb-session-actions > .bb-iconbtn { width: 32px; height: 32px; margin: 0; }
 .bb-session-actions > .bb-session-pin { grid-column: 2; grid-row: 1; }
 .bb-session-actions > .bb-session-seen { grid-column: 1; }
-.bb-session-actions > .bb-peek-button { grid-column: 3; grid-row: 1; }
-.bb-session-actions > .bb-session-focus, .bb-session-actions > .bb-grid-focus { grid-column: 4; grid-row: 1; }
-.bb-session-pin { width: 32px; height: 32px; flex-shrink: 0; opacity: 0; }
-.bb-session-row:hover .bb-session-pin,
-.bb-session-row:focus-within .bb-session-pin,
-.bb-grid-card:hover .bb-session-pin,
-.bb-grid-card:focus-within .bb-session-pin { opacity: 1; }
+.bb-session-actions > .bb-session-snooze { grid-column: 3; grid-row: 1; }
+.bb-session-actions > .bb-peek-button { grid-column: 4; grid-row: 1; }
+.bb-session-actions > .bb-session-focus, .bb-session-actions > .bb-grid-focus { grid-column: 5; grid-row: 1; }
+.bb-session-pin, .bb-session-snooze { width: 32px; height: 32px; flex-shrink: 0; opacity: 0; }
+.bb-session-snooze > .bb-iconbtn { width: 32px; height: 32px; }
+.bb-session-row:hover :is(.bb-session-pin, .bb-session-snooze),
+.bb-session-row:focus-within :is(.bb-session-pin, .bb-session-snooze),
+.bb-grid-card:hover :is(.bb-session-pin, .bb-session-snooze),
+.bb-grid-card:focus-within :is(.bb-session-pin, .bb-session-snooze),
+.bb-session-snooze:has([data-part="menu"]:not([hidden])) { opacity: 1; }
+/* An open Snooze menu sits above the next rows' action buttons. */
+.bb-session-actions:has([data-part="menu"]:not([hidden])) { z-index: 20; }
 .bb-session-pin-pinned { opacity: 1; color: var(--primary); }
 .bb-grid-actions { margin-left: auto; }
+/* Grid cards are narrow: five 28px slots keep the name about as wide as four 32px ones did. */
+@media (min-width: 601px) {
+  .bb-session-actions.bb-grid-actions { grid-template-columns: repeat(5, 28px); gap: 2px; width: 148px; }
+  .bb-grid-actions > .bb-iconbtn, .bb-grid-actions > .bb-session-snooze, .bb-grid-actions > .bb-session-snooze > .bb-iconbtn, .bb-grid-actions > .bb-iconbtn.bb-peek-button { width: 28px; height: 28px; }
+}
 .bb-pinned-group { clear: both; }
 .bb-pinned-row .bb-session-name::before { display: none; }
 .bb-session-from { min-width: 0; }
 .bb-pinned-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-@media (hover: none) { .bb-session-pin { opacity: 1; } }
+@media (hover: none) { .bb-session-pin, .bb-session-snooze { opacity: 1; } }
 .bb-session-ended { opacity: .65; }
 .bb-session-unassigned { display: flex; gap: 10px; flex-wrap: wrap; padding: 9px 16px; font-size: 11px; background: var(--background-sunken); color: var(--foreground-soft); }
 @media (max-width: 1100px) {
   .bb-session-waiting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-session-waiting-capped > :nth-child(n+5) { display: none; }
-  .bb-session-row { grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) 140px; gap: 3px 8px; padding: 7px 10px; }
+  .bb-session-row { grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) 176px; gap: 3px 8px; padding: 7px 10px; }
   .bb-session-harness { display: none; }
   .bb-session-name { grid-column: 1; grid-row: 1; }
   .bb-session-name:has(.bb-session-build-counts) { flex-wrap: wrap; }
@@ -110,10 +120,17 @@ body { margin: 0; background: var(--background-base); }
   .bb-session-actions { grid-column: 3; grid-row: 1 / 3; }
 }
 @media (max-width: 600px) {
-  .bb-session-row { grid-template-columns: minmax(0, 1fr) 140px; }
+  .bb-session-row { grid-template-columns: minmax(0, 1fr) 104px; }
   .bb-session-name { grid-column: 1; grid-row: 1; padding-left: calc(var(--session-depth) * 12px); flex-wrap: wrap; }
   .bb-session-state { grid-column: 1; grid-row: 2; padding-left: calc(var(--session-depth) * 12px); }
-  .bb-session-actions { grid-column: 2; grid-row: 1 / 3; }
+  /* Five slots in two lines of three: Peek and Focus terminal on top, the hover actions below. */
+  .bb-session-row .bb-session-actions { grid-column: 2; grid-row: 1 / 4; align-self: center; grid-template-columns: repeat(3, 32px); row-gap: 0; width: 104px; }
+  .bb-session-row .bb-session-ticket { grid-column: 1; }
+  .bb-session-row .bb-session-actions > .bb-peek-button { grid-column: 2; grid-row: 1; }
+  .bb-session-row .bb-session-actions > .bb-session-focus { grid-column: 3; grid-row: 1; }
+  .bb-session-row .bb-session-actions > .bb-session-seen { grid-column: 1; grid-row: 2; }
+  .bb-session-row .bb-session-actions > .bb-session-pin { grid-column: 2; grid-row: 2; }
+  .bb-session-row .bb-session-actions > .bb-session-snooze { grid-column: 3; grid-row: 2; }
   .bb-session-ticket { grid-column: 1 / 3; grid-row: 3; padding-left: calc(var(--session-depth) * 12px); }
   .bb-session-name::before { left: calc(10px + var(--session-depth) * 12px); }
 }

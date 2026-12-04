@@ -48,7 +48,7 @@ defmodule Foreman.Snoozes do
           |> Ecto.Changeset.change(state: "snoozed", until: storage_time(until))
           |> Repo.insert_or_update!()
 
-        Foreman.Events.broadcast(:requests_changed, id)
+        broadcast(type, id)
         row
       end)
     else
@@ -56,6 +56,12 @@ defmodule Foreman.Snoozes do
     end
   end
 
+  @doc """
+  Wake, close or keep the open snooze of `type`/`id`. `event` is `:wake` (Wake or Undo),
+  `:tick` (the clock; needs `now:`), `:changed` (an early wake) or `:closed`. A subject that
+  is no longer open ends its snooze instead; a session that already waits on Ryan wakes
+  early on a tick, so a write that skipped the lifecycle hook still cannot hide it.
+  """
   def wake(type, id, event \\ :wake, opts \\ []) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
 
@@ -71,7 +77,13 @@ defmodule Foreman.Snoozes do
             if opts[:expected] && opts[:expected] != {row.id, row.until},
               do: Repo.rollback(:stale)
 
-            event = if open_subject?(type, id), do: event, else: :closed
+            event =
+              cond do
+                not open_subject?(type, id) -> :closed
+                event == :tick and type == "session" and waiting_session?(id) -> :changed
+                true -> event
+              end
+
             payload = if event == :tick, do: {:tick, %{now: now}}, else: event
 
             case Snooze.step(:snoozed, payload, row) do
@@ -85,10 +97,11 @@ defmodule Foreman.Snoozes do
                   )
                   |> Repo.update!()
 
-                Foreman.Events.broadcast(:requests_changed, id)
+                broadcast(type, id)
                 row
 
               {:ended, [save: :ended]} ->
+                # The end of the subject broadcasts its own change.
                 row |> Ecto.Changeset.change(state: "ended") |> Repo.update!()
 
               {:snoozed, []} ->
@@ -106,10 +119,23 @@ defmodule Foreman.Snoozes do
 
   @doc "Read persisted snoozes and wake overdue subjects using the supplied clock."
   def reconcile(opts \\ []) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+
     Repo.all(from s in SnoozeRecord, where: s.state == "snoozed")
-    |> Enum.each(&wake(&1.subject_type, &1.subject_id, :tick, opts))
+    |> Enum.filter(&(&1.subject_type == "card" or session_due?(&1, now)))
+    |> Enum.each(&wake(&1.subject_type, &1.subject_id, :tick, Keyword.put(opts, :now, now)))
 
     :ok
+  end
+
+  # The tick locks a session row only when its snooze will change: the time came, or the
+  # session waits on Ryan or ended by a write that skipped the lifecycle hook.
+  defp session_due?(snooze, now) do
+    DateTime.compare(now, snooze.until) != :lt or
+      not match?(
+        %{ended_at: nil, state: state} when state in ["starting", "working", "idle"],
+        Repo.get(Foreman.AgentSession, snooze.subject_id)
+      )
   end
 
   @doc "Earliest wake time when every card in a session is snoozed."
@@ -124,6 +150,31 @@ defmodule Foreman.Snoozes do
       )
 
     if length(times) == length(ids), do: Enum.min(times, DateTime), else: nil
+  end
+
+  @doc "When an open session snooze ends, or nil."
+  def session_until(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} ->
+        Repo.one(
+          from s in SnoozeRecord,
+            where: s.subject_type == "session" and s.subject_id == ^id and s.state == "snoozed",
+            select: s.until
+        )
+
+      :error ->
+        nil
+    end
+  end
+
+  @doc "Open session snoozes keyed by session id, read once for a whole page."
+  def session_untils do
+    Repo.all(
+      from s in SnoozeRecord,
+        where: s.subject_type == "session" and s.state == "snoozed",
+        select: {s.subject_id, s.until}
+    )
+    |> Map.new()
   end
 
   @doc "Pending cards in the folded snoozed group."
@@ -217,10 +268,27 @@ defmodule Foreman.Snoozes do
 
   defp eligible?("card", id), do: open_subject?("card", id)
 
+  # sessions-polish decision 6: Working, Done or Idle only. A session that waits on Ryan
+  # (a waiting state or any open card) is snoozed through its card instead.
   defp eligible?("session", id) do
     case Repo.get(Foreman.AgentSession, id) do
-      %{state: state} -> state in ["working", "idle"]
+      %{state: state, ended_at: nil} when state in ["starting", "working", "idle"] ->
+        not Repo.exists?(
+          from r in Requests.Request, where: r.agent_session_id == ^id and r.state == "pending"
+        )
+
+      _ ->
+        false
+    end
+  end
+
+  defp waiting_session?(id) do
+    case Repo.get(Foreman.AgentSession, id) do
+      %{state: "waiting." <> _} -> true
       _ -> false
     end
   end
+
+  defp broadcast("session", id), do: Foreman.Events.broadcast(:sessions_changed, id)
+  defp broadcast(_card, id), do: Foreman.Events.broadcast(:requests_changed, id)
 end

@@ -31,6 +31,28 @@ defmodule ForemanWeb.SessionActions do
   end
 
   attr :row, Foreman.AgentSession, required: true
+  attr :view, :map, required: true
+  attr :prefix, :string, default: ""
+
+  @doc """
+  Snooze (sessions-polish decision 6): only a live Working, Done or Idle row. A session that
+  waits on Ryan has none; he snoozes its card.
+  """
+  def snooze(assigns) do
+    ~H"""
+    <ForemanWeb.SnoozeUI.session_menu
+      :if={snoozable?(@row, @view)}
+      id={@row.id}
+      name={@row.name}
+      prefix={@prefix}
+    />
+    """
+  end
+
+  defp snoozable?(row, view),
+    do: is_nil(row.ended_at) and view.label in ["Working", "Done", "Idle"]
+
+  attr :row, Foreman.AgentSession, required: true
   attr :prefix, :string, default: ""
 
   def pin(assigns) do
