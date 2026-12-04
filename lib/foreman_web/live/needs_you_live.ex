@@ -228,6 +228,15 @@ defmodule ForemanWeb.NeedsYouLive do
   def resolve(%{"id" => id, "action" => "ask"} = params),
     do: ask(id, CardFooter.text(params) || "")
 
+  def resolve(%{"id" => id, "action" => "cancel-question", "note" => note}) do
+    with {note, ""} <- Integer.parse(to_string(note)),
+         {:ok, text} <- Foreman.CardMessages.cancel_question(id, note) do
+      {:card, id, {:ask, :cancelled, nil, text}}
+    else
+      _ -> {:error, :question_not_waiting}
+    end
+  end
+
   def resolve(%{"id" => id, "action" => "wrong-question"} = params),
     do: Requests.resolve(id, :wrong_question, %{"note" => CardFooter.text(params)})
 
@@ -325,6 +334,7 @@ defmodule ForemanWeb.NeedsYouLive do
         {:ok, message} -> {:ok, message}
         {:error, "refused in preview"} -> ask_failed(id, {:error, :tmux_unavailable}, text)
         {:error, :source_unknown} -> {:card, id, {:ask, :unsendable, nil, text}}
+        {:error, :question_waiting} -> {:card, id, {:ask, :failed, :question_waiting, text}}
         error -> ask_failed(id, error, text)
       end
     else
@@ -588,13 +598,14 @@ defmodule ForemanWeb.NeedsYouLive do
   defp read_pending do
     pending = Requests.pending_visible()
     messages = Foreman.CardMessages.versions(Enum.map(pending, & &1.id))
+    questions = Foreman.QueuedNotes.question_versions(Enum.map(pending, & &1.id))
 
     versions =
       Map.new(
         pending,
         &{&1.id,
-         {messages[&1.id], &1.edited_at, &1.similar_question, &1.facts["preview"],
-          &1.facts["dialog_lines"]}}
+         {messages[&1.id], questions[&1.id], &1.edited_at, &1.similar_question,
+          &1.facts["preview"], &1.facts["dialog_lines"]}}
       )
 
     {:ok, pending, versions}

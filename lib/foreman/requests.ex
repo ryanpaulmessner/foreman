@@ -524,6 +524,7 @@ defmodule Foreman.Requests do
         if state == :pending do
           {:ok, _} = Foreman.Snoozes.wake("card", request.id, :closed)
           Foreman.AgentSessions.card_closed(request)
+          Foreman.QueuedNotes.card_closed(request.id)
         end
 
         # R9: an answer to an ended session resumes it or goes to its coordinator, in this
