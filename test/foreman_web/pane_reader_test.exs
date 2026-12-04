@@ -31,7 +31,7 @@ defmodule ForemanWeb.PaneReaderTest do
     render_hook(view, "view", %{shown: false, visible: true})
     refute_receive {:capture, "%41", _}, 2_100
     assert %{output: saved, reason: "poll"} = Foreman.SessionCaptures.get(row.id)
-    assert saved == "%41 screen #{second}"
+    assert saved == "%41 screen #{first}"
 
     render_hook(view, "view", %{shown: true, visible: true})
     assert_receive {:capture, "%41", _}, 2_000
@@ -62,7 +62,7 @@ defmodule ForemanWeb.PaneReaderTest do
     refute_receive {:capturing, _}, 2_100
   end
 
-  test "two LiveViews read independent panes and closing saves the last shown screen", %{
+  test "two LiveViews read independent panes and closing respects the shared save limit", %{
     conn: conn
   } do
     one = agent_session(name: "one", pane_id: "%41")
@@ -70,7 +70,7 @@ defmodule ForemanWeb.PaneReaderTest do
     {:ok, first, _} = live_isolated(conn, ForemanWeb.PaneReaderLive, session: %{"id" => one.id})
     {:ok, second, _} = live_isolated(conn, ForemanWeb.PaneReaderLive, session: %{"id" => two.id})
     assert_receive {:capture, "%41", _}, 2_000
-    assert_receive {:capture, "%42", _}, 2_000
+    assert_receive {:capture, "%42", initial}, 2_000
     render_async(first)
     render_async(second)
     render_hook(first, "view", %{shown: false, visible: true})
@@ -82,7 +82,7 @@ defmodule ForemanWeb.PaneReaderTest do
     GenServer.stop(second.pid, :normal)
     assert_receive {:DOWN, ^ref, :process, _, :normal}
     assert %{output: saved, reason: "poll"} = Foreman.SessionCaptures.get(two.id)
-    assert saved == "%42 screen #{last}"
+    assert saved == "%42 screen #{initial}"
     refute_receive {:capture, _, _}, 2_100
   end
 end

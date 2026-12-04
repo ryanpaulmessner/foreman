@@ -1,7 +1,7 @@
 defmodule Foreman.SessionOutputObserverTest do
   @moduledoc """
   The monitor tick on a scratch tmux server: working and idle come from the one pane
-  listing, with an injected clock, a tmux command log, and no `capture-pane`.
+  listing, with an injected clock and a tmux command log. Screen saves read each live pane.
   """
   use Foreman.DataCase, async: false
   alias Foreman.AgentSessions
@@ -84,9 +84,10 @@ defmodule Foreman.SessionOutputObserverTest do
     end
   end
 
-  defp assert_one_listing(calls) do
-    assert [["list-panes", "-a", "-F", _]] = calls
-    refute Enum.any?(calls, &("capture-pane" in &1))
+  defp assert_one_listing(calls, captures \\ 1) do
+    assert [["list-panes", "-a", "-F", _]] = Enum.filter(calls, &("list-panes" in &1))
+    assert Enum.count(calls, &("capture-pane" in &1)) == captures
+    assert length(calls) == captures + 1
   end
 
   test "a quiet pane goes working -> idle after 2 min with one list-panes per tick", c do
@@ -156,11 +157,11 @@ defmodule Foreman.SessionOutputObserverTest do
     id = register("b1", build)
     talker_id = register("coord", talker)
 
-    assert_one_listing(tick(c, @t0))
+    assert_one_listing(tick(c, @t0), 2)
     assert state(id) == "working"
 
     changed(c, talker, ~S(#{history_size}))
-    assert_one_listing(tick(c, DateTime.add(@t0, 121)))
+    assert_one_listing(tick(c, DateTime.add(@t0, 121)), 2)
     assert state(id) == "idle"
     assert state(talker_id) == "working"
   end
@@ -174,7 +175,7 @@ defmodule Foreman.SessionOutputObserverTest do
     assert_one_listing(tick(c, @t0))
 
     tmux(c, ["kill-pane", "-t", pane])
-    assert_one_listing(tick(c, DateTime.add(@t0, 3)))
+    assert_one_listing(tick(c, DateTime.add(@t0, 3)), 0)
     assert %{state: "ended", ended_at: %DateTime{}} = AgentSessions.get(id)
   end
 end

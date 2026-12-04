@@ -179,6 +179,8 @@ defmodule ForemanWeb.AnswersLive do
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       flash={@flash}
       active={:answers}
       pending_count={@pending_count}

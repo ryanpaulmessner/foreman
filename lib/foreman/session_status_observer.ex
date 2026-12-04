@@ -24,7 +24,11 @@ defmodule Foreman.SessionStatusObserver do
     candidate = SessionStatus.decide(input)
     capture_key = mark
 
-    with {:ok, screen} <- screen(row, pane, input, candidate, previous, capture_key, opts) do
+    previous =
+      Map.put_new_lazy(previous, :saved_capture, fn -> Foreman.SessionCaptures.get(row.id) end)
+
+    with {:ok, screen, read_at, screen_mark} <-
+           screen(row, pane, input, candidate, previous, capture_key, now, opts) do
       report = report(row)
 
       report =
@@ -33,9 +37,9 @@ defmodule Foreman.SessionStatusObserver do
            do: nil,
            else: report
 
-      screen_at =
+      screen_changed_at =
         if previous[:screen] == screen,
-          do: Map.get(previous, :screen_at, activity.at),
+          do: Map.get(previous, :screen_changed_at, activity.at),
           else: now
 
       candidate =
@@ -43,13 +47,14 @@ defmodule Foreman.SessionStatusObserver do
           Map.merge(input, %{
             screen: screen,
             report: report,
-            screen_changed_at: seconds(screen_at)
+            screen_changed_at: seconds(screen_changed_at)
           })
         )
 
-      current = Map.merge(previous, %{activity: activity, screen_at: screen_at})
+      current = Map.merge(previous, %{activity: activity, screen_changed_at: screen_changed_at})
 
-      current = Map.merge(current, %{capture_key: capture_key, screen: screen})
+      current =
+        Map.merge(current, %{capture_key: screen_mark, screen: screen, screen_at: read_at})
 
       {idle, _} =
         SessionStatusConfirmation.step(
@@ -124,7 +129,7 @@ defmodule Foreman.SessionStatusObserver do
 
       Map.put(history, key, Map.put(current, :rule_absence, rule_absence))
     else
-      {:error, _} -> history
+      {:error, _} -> Map.put(history, key, previous)
     end
   end
 
@@ -190,26 +195,49 @@ defmodule Foreman.SessionStatusObserver do
 
   defp activity(previous, row, mark, now) do
     at =
-      if previous == %{} and row.output_mark == mark and row.output_at,
+      if not Map.has_key?(previous, :activity) and row.output_mark == mark and row.output_at,
         do: row.output_at,
         else: now
 
     %{mark: mark, at: at}
   end
 
-  defp screen(row, pane, input, candidate, previous, key, opts) do
-    cond do
-      input.harness != "claude" or (candidate.signal == :activity and shell?(input.command)) ->
-        {:ok, ""}
+  defp screen(row, pane, input, candidate, previous, key, now, opts) do
+    saved = previous.saved_capture
 
-      previous[:capture_key] == key and confirmed_rest?(previous) ->
-        {:ok, previous.screen}
+    pending? =
+      not is_nil(saved) and previous[:screen] != saved.output and
+        DateTime.diff(now, saved.captured_at) >= 60
+
+    recent? = previous[:screen_at] && DateTime.diff(now, previous.screen_at) < 60 && not pending?
+
+    activity_only? =
+      input.harness != "claude" or (candidate.signal == :activity and shell?(input.command))
+
+    cond do
+      activity_only? and not is_nil(previous[:screen_at]) and
+          (DateTime.diff(now, previous.screen_at) < 60 or previous[:capture_key] == key) ->
+        {:ok, previous.screen, previous.screen_at, previous.capture_key}
+
+      not activity_only? and previous[:capture_key] == key and confirmed_rest?(previous) and
+          recent? ->
+        {:ok, previous.screen, previous.screen_at, previous.capture_key}
 
       true ->
         target = PaneCapture.target(row)
         target = %{target | target: Map.get(pane, :pane) || target.target}
         target = if opts[:socket], do: %{target | socket: opts[:socket]}, else: target
-        PaneCapture.read(target, opts)
+
+        case PaneCapture.read(target, opts) do
+          {:ok, text} ->
+            {:ok, text, now, key}
+
+          {:error, _} when activity_only? ->
+            {:ok, previous[:screen] || "", previous[:screen_at], previous[:capture_key]}
+
+          error ->
+            error
+        end
     end
   end
 

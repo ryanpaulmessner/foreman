@@ -471,6 +471,7 @@ defmodule Foreman.Sessions do
       history
     end)
     |> prune_observations()
+    |> Foreman.SessionCaptures.save_observations()
   end
 
   defp prune_observations(history) do

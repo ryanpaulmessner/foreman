@@ -694,7 +694,7 @@ defmodule Foreman.SessionTmux do
           " ",
           &quote_arg/1
         ) <>
-        "; #{tmux} set-option -w -t \"$TMUX_PANE\" @foreman-state ended; exec \"$SHELL\" -l"
+        "; foreman session capture; #{tmux} set-option -w -t \"$TMUX_PANE\" @foreman-state ended; exec \"$SHELL\" -l"
 
     "exec \"$SHELL\" -ilc " <> quote_arg(command)
   end
