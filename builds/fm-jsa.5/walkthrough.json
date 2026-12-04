@@ -1,0 +1,62 @@
+{
+  "intro": "Send message on a session page now works for every live session. If the agent cannot take the message yet, the page says it is waiting, turns the box off and offers Cancel; the board's message queue types the text when the agent is idle with an empty prompt. The result lines under the box are the same as on a card. The last step sends a real message to a scratch Claude.",
+  "seed": [
+    "bash /private/tmp/send-waits/reset-try-it.sh"
+  ],
+  "steps": [
+    {
+      "say": "Open a working session that has a waiting message",
+      "changed": "Before, Send message was off while the agent worked. Now the message waits.",
+      "do": ["goto /sessions/be446e14-1be8-4f68-aaa0-d87f761cca0e", "wait [id^='session-message-waiting-']"],
+      "see": "\"Waiting to send: send-waiting is working.\" with Cancel. The box and Send are off.",
+      "check": "#session-message-send[disabled]"
+    },
+    {
+      "say": "Cancel the waiting message",
+      "changed": "Cancel puts the text back in the box.",
+      "do": ["click [id^='session-message-cancel-']", "wait #session-message-send:not([disabled])"],
+      "see": "The waiting line is gone and the box holds \"Check the build and report.\" again.",
+      "check": "#session-message-form input[value='Check the build and report.']"
+    },
+    {
+      "say": "Send it again while the agent works",
+      "changed": "Send is on for a working session.",
+      "do": ["click #session-message-send", "wait [id^='session-message-waiting-']"],
+      "see": "The waiting line and Cancel come back; the box is empty and off.",
+      "check": "[id^='session-message-cancel-']"
+    },
+    {
+      "say": "A message that went in but did not start work",
+      "changed": "Same line as on a card.",
+      "do": ["goto /sessions/05c320a9-d5dc-4a08-99f0-8bdf30af43fd", "wait [id^='session-message-result-']"],
+      "see": "\"Sent. send-not-started did not start to work on it.\" with Focus terminal.",
+      "check": "[id^='session-message-focus-']"
+    },
+    {
+      "say": "A message the board typed but did not enter",
+      "changed": "The card's line, worded for a message.",
+      "do": ["goto /sessions/2d1ca926-4160-44e9-8b8c-6c3c5431388b", "wait [id^='session-message-result-']"],
+      "see": "\"Not sent: send-not-entered's prompt had other text. The message is in its prompt box without Enter.\" with Focus terminal.",
+      "check": "[id^='session-message-result-'].bb-status-error"
+    },
+    {
+      "say": "A message whose session ended",
+      "changed": "The card's ended line, worded for a message, with the text in a copy field.",
+      "do": ["goto /sessions/0a316d62-0f5d-4cf5-be61-8e7bea729be6", "wait [id^='session-message-copy-'][id$='-value']"],
+      "see": "\"The session has ended, so the board cannot send this message. Copy it and paste it in the agent's chat.\" and a copy field with \"Check the build and report.\"",
+      "check": "[id^='session-message-copy-'][id$='-value'][value='Check the build and report.']"
+    },
+    {
+      "say": "Send a real message to the idle scratch Claude",
+      "changed": "The message goes through the queue into a real pane.",
+      "do": [
+        "goto /sessions/626484f3-f7cf-4f8d-9692-141ecc61f817",
+        "fill [id^='session-message-text-'] Reply with one short line: the session page message arrived.",
+        "click #session-message-send",
+        "wait #session-message-sent"
+      ],
+      "see": "\"Sent just now.\" for 10 s. Claude replies in tmux -L send-waits-scratch, session try-it.",
+      "check": "#session-message-sent"
+    }
+  ]
+}
