@@ -2,7 +2,7 @@
 id: fm-2a4.5
 title: "Snooze a session until a set time"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-2a4.2","fm-2a4.4"]
