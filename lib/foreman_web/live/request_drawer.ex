@@ -59,12 +59,13 @@ defmodule ForemanWeb.RequestDrawer do
     assign(socket, :drawer_state, state)
   end
 
-  defp question(%{kind: "session_waiting"} = request) do
+  @doc "A card's question as the drawer and the picker show it."
+  def question(%{kind: "session_waiting"} = request) do
     get_in(request.facts, ["questions", Access.at(0), "question"]) ||
       request.facts["question"] || Foreman.RequestHeader.title(request)
   end
 
-  defp question(request), do: request.facts["question"] || Foreman.RequestHeader.title(request)
+  def question(request), do: request.facts["question"] || Foreman.RequestHeader.title(request)
 
   attr :state, :atom, required: true
   attr :streams, :map, required: true

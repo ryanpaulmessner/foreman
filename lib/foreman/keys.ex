@@ -26,16 +26,30 @@ defmodule Foreman.Keys do
       page("i", "/", "Initiatives"),
       page("w", "/week", "This week"),
       page("p", "/pull-requests", "Pull requests"),
+      binding("/", "picker", "Open the go-to picker"),
+      chord("Meta", "Cmd+K"),
+      chord("Control", "Ctrl+K"),
       binding("?", "keys", "Show or close Keys"),
       binding("Escape", "escape", "Close the top panel", "Esc")
     ]
   end
 
   defp binding(key, action, description, label \\ nil),
-    do: %{key: key, prefix: nil, action: action, label: label || key, description: description}
+    do: %{
+      key: key,
+      prefix: nil,
+      mod: nil,
+      action: action,
+      label: label || key,
+      description: description
+    }
+
+  # The one allowed chord (Cmd+K or Ctrl+K) opens the picker, as `/` does.
+  defp chord(mod, label),
+    do: %{binding("k", "picker", "Open the go-to picker", label) | mod: mod}
 
   defp page(key, path, name),
-    do: %{key: key, prefix: "g", action: path, label: "g then " <> key, description: name}
+    do: %{binding(key, path, name, "g then " <> key) | prefix: "g"}
 
   def browser_table do
     Map.new(__fsm__(:states), fn state ->

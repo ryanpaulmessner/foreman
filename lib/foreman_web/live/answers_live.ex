@@ -94,6 +94,10 @@ defmodule ForemanWeb.AnswersLive do
         else: reraise(e, __STACKTRACE__)
   end
 
+  # The shared request count already refreshed on a board event; this page has nothing to add.
+  @impl true
+  def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, socket}
+
   @impl true
   def handle_info({:archive_expired, token}, socket) do
     socket =

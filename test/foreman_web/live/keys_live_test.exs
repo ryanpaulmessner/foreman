@@ -129,8 +129,27 @@ defmodule ForemanWeb.KeysLiveTest do
     for binding <- Jason.decode!(encoded) do
       assert has_element?(
                view,
-               "#keys-table [data-key='#{binding["key"]}'][data-prefix='#{binding["prefix"] || ""}']",
+               "#keys-table [data-key='#{binding["key"]}'][data-prefix='#{binding["prefix"] || ""}'][data-mod='#{binding["mod"] || ""}']",
                binding["description"]
+             )
+    end
+  end
+
+  test "the Keys list shows the picker keys", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/sessions")
+    render_hook(view, "panels", %{event: "keys"})
+
+    for {key, mod, label} <- [{"/", "", "/"}, {"k", "Meta", "Cmd+K"}, {"k", "Control", "Ctrl+K"}] do
+      assert has_element?(
+               view,
+               "#keys-table [data-key='#{key}'][data-mod='#{mod}'] th",
+               label
+             )
+
+      assert has_element?(
+               view,
+               "#keys-table [data-key='#{key}'][data-mod='#{mod}'] td",
+               "Open the go-to picker"
              )
     end
   end

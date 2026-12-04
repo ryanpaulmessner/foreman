@@ -7,6 +7,10 @@ defmodule ForemanWeb.PreviewsLive do
     {:ok, refresh(socket)}
   end
 
+  # The shared request count already refreshed on a board event; this page has nothing to add.
+  @impl true
+  def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, socket}
+
   @impl true
   def handle_info(:reconcile, socket) do
     Process.send_after(self(), :reconcile, 3_000)
