@@ -26,7 +26,10 @@ body { margin: 0; background: var(--background-base); }
 .bb-grid-card[data-color="info"] { border-top: 2px solid var(--info); }
 .bb-grid-card[data-color="primary"] { border-color: var(--primary); }
 .bb-grid-card[data-color="warning"] { border-color: var(--warning); }
+.bb-grid-card[data-color="success"] { border-color: var(--success); }
 .bb-grid-card > span { flex-wrap: wrap; }
+.bb-grid-head > strong { flex: 0 1 auto; min-width: 0; }
+.bb-grid-head > .bb-grid-actions { margin-left: auto; }
 .bb-grid-focus { position: relative; z-index: 2; margin-left: auto; width: 32px; height: 32px; flex-shrink: 0; }
 .bb-grid-ticket { min-height: 20px; }
 .bb-grid-ticket > span { border: 1px solid var(--border-base); border-radius: 4px; padding: 1px 4px; }
@@ -38,6 +41,7 @@ body { margin: 0; background: var(--background-base); }
 .bb-grid-ended .bb-session-kind { display: none; }
 .bb-grid-skeleton { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
 @media (max-width: 1100px) { .bb-session-grid, .bb-grid-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .bb-session-grid, .bb-grid-skeleton { grid-template-columns: minmax(0, 1fr); } }
 .bb-session-panel { clear: both; padding: 0; overflow: hidden; }
 /* Session page controls (spec Decision 17): buttons size to their labels and never wrap; Stop sits apart at the right end. */
 .bb-session-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -60,8 +64,9 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-waiting { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .bb-session-waiting-capped > :nth-child(n+7) { display: none; }
 .bb-session-wait { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border: 1px solid var(--border-base); border-left: 3px solid var(--primary); border-radius: 8px; background: var(--surface); min-width: 0; transition: background .15s; }
+.bb-session-wait.bb-session-done { border-left-color: var(--success); }
 .bb-session-wait:hover { background: var(--background-sunken); }
-.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 104px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
+.bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 140px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
 .bb-session-row:hover { background: var(--background-sunken); }
 .bb-session-row-link { position: absolute; inset: 0; z-index: 1; }
 .bb-session-row-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -72,7 +77,12 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-state { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .bb-session-state > span:first-child { align-items: flex-start; flex-direction: column; gap: 1px; max-width: 100%; }
 .bb-sessions .bb-session-focus { position: relative; z-index: 2; width: 32px; height: 32px; }
-.bb-session-actions { position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; }
+.bb-session-actions { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 32px); align-items: center; gap: 4px; width: 140px; flex-shrink: 0; }
+.bb-session-actions > .bb-iconbtn { width: 32px; height: 32px; margin: 0; }
+.bb-session-actions > .bb-session-pin { grid-column: 2; grid-row: 1; }
+.bb-session-actions > .bb-session-seen { grid-column: 1; }
+.bb-session-actions > .bb-peek-button { grid-column: 3; grid-row: 1; }
+.bb-session-actions > .bb-session-focus, .bb-session-actions > .bb-grid-focus { grid-column: 4; grid-row: 1; }
 .bb-session-pin { width: 32px; height: 32px; flex-shrink: 0; opacity: 0; }
 .bb-session-row:hover .bb-session-pin,
 .bb-session-row:focus-within .bb-session-pin,
@@ -90,15 +100,23 @@ body { margin: 0; background: var(--background-base); }
 @media (max-width: 1100px) {
   .bb-session-waiting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bb-session-waiting-capped > :nth-child(n+5) { display: none; }
-  .bb-session-row { grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) 104px; gap: 3px 8px; padding: 7px 10px; }
+  .bb-session-row { grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) 140px; gap: 3px 8px; padding: 7px 10px; }
   .bb-session-harness { display: none; }
   .bb-session-name { grid-column: 1; grid-row: 1; }
+  .bb-session-name:has(.bb-session-build-counts) { flex-wrap: wrap; }
+  .bb-session-build-counts { flex-basis: 100%; }
   .bb-session-ticket { grid-column: 1 / 3; grid-row: 2; padding-left: calc(var(--session-depth) * 28px); }
   .bb-session-state { grid-column: 2; grid-row: 1; }
   .bb-session-actions { grid-column: 3; grid-row: 1 / 3; }
 }
-.bb-session-actions, .bb-grid-actions { display: flex; align-items: center; position: relative; z-index: 2; }
-.bb-grid-actions { margin-left: auto; }
+@media (max-width: 600px) {
+  .bb-session-row { grid-template-columns: minmax(0, 1fr) 140px; }
+  .bb-session-name { grid-column: 1; grid-row: 1; padding-left: calc(var(--session-depth) * 12px); flex-wrap: wrap; }
+  .bb-session-state { grid-column: 1; grid-row: 2; padding-left: calc(var(--session-depth) * 12px); }
+  .bb-session-actions { grid-column: 2; grid-row: 1 / 3; }
+  .bb-session-ticket { grid-column: 1 / 3; grid-row: 3; padding-left: calc(var(--session-depth) * 12px); }
+  .bb-session-name::before { left: calc(10px + var(--session-depth) * 12px); }
+}
 .bb-iconbtn.bb-peek-button { position: relative; z-index: 2; width: 32px; height: 32px; flex-shrink: 0; }
 .bb-session-wait { padding-right: 44px; }
 .bb-session-wait .bb-peek-button { position: absolute; right: 8px; top: 8px; }

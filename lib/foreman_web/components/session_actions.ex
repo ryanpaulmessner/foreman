@@ -3,6 +3,34 @@ defmodule ForemanWeb.SessionActions do
   use ForemanWeb, :html
 
   attr :row, Foreman.AgentSession, required: true
+  attr :view, :map, required: true
+  attr :prefix, :string, default: ""
+
+  def seen(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :label,
+        if(assigns.view.label == "Done", do: "Mark as seen", else: "Mark as not seen")
+      )
+
+    ~H"""
+    <button
+      :if={@view.label in ["Done", "Idle"]}
+      id={"#{@prefix}seen-#{@row.id}"}
+      type="button"
+      class="bb-iconbtn bb-session-pin bb-session-seen"
+      phx-click={if @view.label == "Done", do: "mark-seen", else: "mark-not-seen"}
+      phx-value-id={@row.id}
+      aria-label={@label}
+      title={@label}
+    >
+      <.icon name={if @view.label == "Done", do: "hero-check", else: "hero-eye-slash"} class="size-4" />
+    </button>
+    """
+  end
+
+  attr :row, Foreman.AgentSession, required: true
   attr :prefix, :string, default: ""
 
   def pin(assigns) do
