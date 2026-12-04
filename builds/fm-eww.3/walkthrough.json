@@ -1,0 +1,78 @@
+{
+  "intro": "When tmux restarts, the board now notices it and lists the sessions that ended together in a banner on the Sessions page. The seed starts five sessions on a scratch tmux server, kills that server and starts it again; the board's monitor found the restart by itself. Each row has a default check, and Dismiss closes the banner. The Resume button is off in this build: resuming from the banner comes in the next ticket.",
+  "seed": [
+    "/Users/ryanmessner/dev/foreman/builds/fm-eww.3/evidence/try-it-seed.sh"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions after the restart",
+      "changed": "A banner above the lists says how many sessions ended when tmux restarted, and when.",
+      "do": [
+        "goto /sessions",
+        "wait #restart-banner"
+      ],
+      "see": "5 sessions ended when tmux restarted, with a time such as 1 min ago, and one row per session.",
+      "check": "#restart-banner:has-text('5 sessions ended when tmux restarted'):has(time[title])"
+    },
+    {
+      "say": "Read the default checks",
+      "changed": "Sessions that can resume are checked. A Pi build on a paid model is not checked and says why.",
+      "do": [
+        "wait #restart-rows"
+      ],
+      "see": "demo-coordinator, demo-build-1 and demo-build-2 are checked; demo-build-paid shows not checked: paid model.",
+      "check": "#restart-rows:has(li:has-text('demo-coordinator') input:checked):has(li:has-text('demo-build-paid'):has-text('not checked: paid model') input:not(:checked))"
+    },
+    {
+      "say": "See a session that cannot resume",
+      "changed": "A session that cannot resume has no checkbox and shows the board's existing reason.",
+      "do": [
+        "wait #restart-rows li:has-text('demo-no-id')"
+      ],
+      "see": "demo-no-id has no checkbox and says The board has no conversation id for it.",
+      "check": "#restart-rows li:has-text('demo-no-id'):has-text('The board has no conversation id for it.'):not(:has(input))"
+    },
+    {
+      "say": "Uncheck a build",
+      "changed": "A check is stored, so a board restart shows the same checks.",
+      "do": [
+        "click #restart-rows li:has-text('demo-build-2') input",
+        "wait #restart-resume:has-text('Resume 2 sessions')"
+      ],
+      "see": "demo-build-2 is unchecked and the button reads Resume 2 sessions.",
+      "check": "#restart-rows li:has-text('demo-build-2') input:not(:checked)"
+    },
+    {
+      "say": "Resume is off for now",
+      "changed": "The button is shown but off, with a short reason. Nothing starts from the banner.",
+      "do": [
+        "wait #restart-resume-off"
+      ],
+      "see": "Resume 2 sessions is greyed out, next to Off for now: use Resume on each session.",
+      "check": "#restart-resume[disabled]:has-text('Resume 2 sessions')"
+    },
+    {
+      "say": "Dismiss the banner",
+      "changed": "Dismiss closes the banner. The sessions stay in Show ended with their own Resume.",
+      "do": [
+        "click #__walkthrough_panel #side",
+        "click #restart-dismiss",
+        "click #__walkthrough_panel #side"
+      ],
+      "see": "The banner is gone and the lists move up.",
+      "check": "#sessions-content:not(:has(#restart-banner))"
+    },
+    {
+      "say": "The sessions are still listed as ended",
+      "changed": "Each ended session keeps its own page and Resume button.",
+      "do": [
+        "click #__walkthrough_panel #side",
+        "click #show-ended",
+        "wait a[aria-label='Open demo-coordinator'] >> nth=0",
+        "click #__walkthrough_panel #side"
+      ],
+      "see": "Show ended lists demo-coordinator and the other restarted sessions.",
+      "check": "a[aria-label='Open demo-coordinator'] >> nth=0"
+    }
+  ]
+}
