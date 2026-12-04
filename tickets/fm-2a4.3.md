@@ -2,7 +2,7 @@
 id: fm-2a4.3
 title: "The board knows which sessions Ryan has seen (terminal focus and the output tab)"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-w7e.2"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-03
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged in PR 62 (17c9008) with fm-2a4.4"
 ---
 
 Spec: `docs/specs/sessions-polish.md`. Design pack: `docs/specs/sessions-polish.design.md`. Read both before you start; the decision numbers below are the spec's. Mockup: https://claude.ai/artifact/N71ZHN8PEUeQGbw57ToqAb (the row actions go at the right end of the row beside Focus terminal, not under the badge; see the pack's open findings).
