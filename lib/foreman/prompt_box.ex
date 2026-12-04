@@ -5,8 +5,11 @@ defmodule Foreman.PromptBox do
   Rendered rows are joined with spaces; use `equal?/2` for comparison.
 
   Claude requires `capture-pane -p -e` (optionally `-J`) to distinguish typed
-  text from dim prompt suggestions. Wholly dim input is empty. Mixed typed and
+  text from dim prompt suggestions. Wholly dim input is empty. Claude 2.1.336 may
+  draw its cursor as a reverse-video first letter of a suggestion; that box is
+  also empty when every other visible letter is dim. Mixed typed and
   dim text is refused: Enter might accept the completion as well as the draft.
+  OSC 8 links that end with ESC \\ are read as their link text.
   Plain Claude captures are accepted only
   when the visible box is empty; any visible text without SGR styles is refused.
   Unsupported terminal escapes or SGR styles are also refused.
@@ -43,7 +46,7 @@ defmodule Foreman.PromptBox do
 
       remaining =
         Enum.flat_map(rest, fn {_, index} ->
-          [{" ", false} | Enum.drop(Enum.at(styled_rows, index), 2)]
+          [{" ", false, false} | Enum.drop(Enum.at(styled_rows, index), 2)]
         end)
 
       typed_characters(first ++ remaining, styled?)
@@ -96,13 +99,30 @@ defmodule Foreman.PromptBox do
     if String.trim(characters(chars)) == "", do: {:ok, ""}, else: {:error, :cannot_read}
   end
 
-  defp typed_characters(chars, true) do
+  # Claude 2.1.336 draws the cursor on a suggestion as a reverse-video first
+  # letter (fixtures claude-startup-link-ansi-joined, claude-next-suggestion-cursor-ansi).
+  defp typed_characters([{first, false, true} | rest] = chars, true) do
+    if not blank?(first) and cursor_on_suggestion?(rest),
+      do: {:ok, ""},
+      else: typed_or_suggestion(chars)
+  end
+
+  defp typed_characters(chars, true), do: typed_or_suggestion(chars)
+
+  defp cursor_on_suggestion?(rest) do
+    letters = Enum.reject(rest, fn {char, _, _} -> blank?(char) end)
+    letters != [] and Enum.all?(letters, &match?({_, true, false}, &1))
+  end
+
+  defp blank?(char), do: String.trim(char) == ""
+
+  defp typed_or_suggestion(chars) do
     result =
-      Enum.reduce_while(chars, {[], nil}, fn {char, dim?}, {text, kind} ->
+      Enum.reduce_while(chars, {[], nil}, fn {char, dim?, _reverse?}, {text, kind} ->
         char_kind = if dim?, do: :suggestion, else: :typed
 
         cond do
-          String.trim(char) == "" -> {:cont, {[char | text], kind}}
+          blank?(char) -> {:cont, {[char | text], kind}}
           kind != nil and kind != char_kind -> {:halt, {:error, :cannot_read}}
           dim? -> {:cont, {text, :suggestion}}
           true -> {:cont, {[char | text], :typed}}

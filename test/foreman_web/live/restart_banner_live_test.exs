@@ -1,9 +1,11 @@
 defmodule ForemanWeb.RestartBannerLiveTest do
-  @moduledoc "The Sessions page restart banner (spec decision 3, the offered states)."
+  @moduledoc "The Sessions page restart banner (spec decisions 3 and 5: offered, resuming, done)."
   use ForemanWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
   import Foreman.AgentSessionFixtures
-  alias Foreman.{AgentSessions, RestartBatches}
+  import Ecto.Query
+  alias Foreman.{AgentSessions, RestartBatchRecord, RestartBatches, Repo}
+  alias Foreman.RestartBatchRowRecord, as: Row
 
   setup do
     Application.put_env(:foreman, :session_tree_tmux, runner: fn _, _, _ -> {"", 0} end)
@@ -71,7 +73,7 @@ defmodule ForemanWeb.RestartBannerLiveTest do
              "The board has no conversation id for it."
            )
 
-    assert has_element?(view, "#restart-resume[disabled]", "Resume 1 session")
+    assert has_element?(view, "#restart-resume:not([disabled])", "Resume 1 session")
     assert batch.state == "offered"
   end
 
@@ -116,12 +118,12 @@ defmodule ForemanWeb.RestartBannerLiveTest do
       assert has_element?(view, "#restart-row-#{paid.id}", "not checked: paid model")
       refute has_element?(view, "#restart-check-#{idle.id}[checked]")
       assert has_element?(view, "#restart-row-#{idle.id}", "not checked: idle for more than 24 h")
-      assert has_element?(view, "#restart-resume[disabled]", "Resume 1 session")
+      assert has_element?(view, "#restart-resume", "Resume 1 session")
 
       view |> element("#restart-check-#{paid.id}") |> render_click()
       assert has_element?(view, "#restart-check-#{paid.id}[checked]")
       assert has_element?(view, "#restart-row-#{paid.id}", "paid model")
-      assert has_element?(view, "#restart-resume[disabled]", "Resume 2 sessions")
+      assert has_element?(view, "#restart-resume", "Resume 2 sessions")
 
       # A board restart reads the same checks back.
       {:ok, again, _} = live(conn, "/sessions")
@@ -152,19 +154,146 @@ defmodule ForemanWeb.RestartBannerLiveTest do
     assert has_element?(view, "#restart-resume[disabled]", "Resume 0 sessions")
   end
 
-  test "Resume is off and starts nothing; Dismiss closes the banner", %{conn: conn} do
+  test "Dismiss closes the banner; the sessions keep their own Resume", %{conn: conn} do
     a = claude("a")
     b = claude("b")
     restart([a, b])
     {:ok, view, _} = live(conn, "/sessions")
 
-    assert has_element?(view, "#restart-resume[disabled][title]")
     view |> element("#restart-dismiss") |> render_click()
     refute has_element?(view, "#restart-banner")
 
     view |> element("#show-ended-form") |> render_change(%{"ended" => "true"})
     assert has_element?(view, "#session-link-#{a.id}")
     assert AgentSessions.get(a.id).state == "ended"
+  end
+
+  # Writes stored results as the runner would leave them.
+  defp results(batch, state, by_session) do
+    Repo.update_all(from(b in RestartBatchRecord, where: b.id == ^batch.id), set: [state: state])
+
+    for {session, {result, reason}} <- by_session do
+      Repo.update_all(
+        from(r in Row, where: r.batch_id == ^batch.id and r.session_id == ^session.id),
+        set: [result: result, reason: reason, started_at: DateTime.utc_now()]
+      )
+    end
+  end
+
+  test "Resume: the checked rows resume; the button becomes the progress line", %{conn: conn} do
+    a = claude("a", %{kind: "main_coordinator"})
+    b = claude("b")
+    off = claude("off")
+    none = claude("none", %{conversation_id: nil})
+    batch = restart([a, b, off, none])
+    {:ok, _} = RestartBatches.check(batch.id, off.id, false)
+    {:ok, view, _} = live(conn, "/sessions")
+
+    view |> element("#restart-resume", "Resume 2 sessions") |> render_click()
+
+    assert Repo.get!(RestartBatchRecord, batch.id).state == "resuming"
+    assert has_element?(view, "#restart-progress", "Resuming 1 of 2…")
+    refute has_element?(view, "#restart-resume")
+    refute has_element?(view, "#restart-dismiss")
+    refute has_element?(view, "#restart-rows input[type=checkbox]")
+    assert has_element?(view, "#restart-result-#{a.id}", "Waiting")
+    assert has_element?(view, "#restart-result-#{b.id}", "Waiting")
+    # Only the chosen rows stay.
+    refute has_element?(view, "#restart-row-#{off.id}")
+    refute has_element?(view, "#restart-row-#{none.id}")
+  end
+
+  test "Resume with nothing checked is refused", %{conn: conn} do
+    a = claude("a")
+    batch = restart([a, claude("b", %{conversation_id: nil})])
+    {:ok, view, _} = live(conn, "/sessions")
+    {:ok, _} = RestartBatches.check(batch.id, a.id, false)
+    render_click(view, "restart-resume", %{})
+    assert Repo.get!(RestartBatchRecord, batch.id).state == "offered"
+  end
+
+  test "resuming: each row shows its result", %{conn: conn} do
+    rows = for n <- ~w(a b c d e f), do: claude(n)
+    [a, b, c, d, e, f] = rows
+    batch = restart(rows)
+
+    results(batch, "resuming", [
+      {a, {"resumed", nil}},
+      {b, {"not_resumed", "The worktree was removed."}},
+      {c, {"unconfirmed", nil}},
+      {d, {"skipped", nil}},
+      {e, {"starting", nil}}
+    ])
+
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#restart-progress", "Resuming 5 of 6…")
+    assert has_element?(view, "#restart-result-#{a.id}", "Resumed")
+    assert has_element?(view, "#restart-result-#{b.id}", "Not resumed: The worktree was removed.")
+    assert has_element?(view, "#restart-result-#{c.id}", "Started, not confirmed")
+    assert has_element?(view, "#restart-result-#{d.id}", "Skipped: already running")
+    assert has_element?(view, "#restart-result-#{e.id}", "Starting…")
+    assert has_element?(view, "#restart-result-#{f.id}", "Waiting")
+  end
+
+  test "done: the counts and Dismiss", %{conn: conn} do
+    rows = for n <- ~w(a b c d e), do: claude(n)
+    [a, b, c, d, e] = rows
+    batch = restart(rows)
+
+    results(batch, "done", [
+      {a, {"resumed", nil}},
+      {b, {"resumed", nil}},
+      {c, {"not_resumed", "claude was not found."}},
+      {d, {"skipped", nil}},
+      {e, {"unconfirmed", "Pi did not show the model as pinned."}}
+    ])
+
+    {:ok, view, _} = live(conn, "/sessions")
+
+    assert has_element?(
+             view,
+             "#restart-done",
+             "2 resumed, 1 skipped, 1 not confirmed, 1 not resumed."
+           )
+
+    assert has_element?(
+             view,
+             "#restart-result-#{e.id}",
+             "Started, not confirmed: Pi did not show the model as pinned."
+           )
+
+    refute has_element?(view, "#restart-progress")
+    view |> element("#restart-dismiss") |> render_click()
+    refute has_element?(view, "#restart-banner")
+    assert Repo.get!(RestartBatchRecord, batch.id).state == "dismissed"
+  end
+
+  test "done with every row resumed: the plain counts", %{conn: conn} do
+    a = claude("a")
+    batch = restart([a, claude("b", %{conversation_id: nil})])
+    results(batch, "done", [{a, {"resumed", nil}}])
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#restart-done", "1 resumed, 0 not resumed.")
+  end
+
+  test "a second tmux restart while resuming: the new batch is offered", %{conn: conn} do
+    a = claude("a")
+    b = claude("b")
+    batch = restart([a, b])
+    results(batch, "resuming", [{a, {"resumed", nil}}])
+    {:ok, _, _} = AgentSessions.fire(AgentSessions.get(a.id), :resume, run: fn _, _ -> :ok end)
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#restart-progress")
+
+    second = restart([AgentSessions.get(a.id)])
+    assert Repo.get!(RestartBatchRecord, batch.id).state == "interrupted"
+    send(view.pid, {:notification, :foreman_events, nil})
+
+    assert has_element?(view, "#restart-banner", "1 session ended when tmux restarted")
+    assert has_element?(view, "#restart-check-#{a.id}[checked]")
+    refute has_element?(view, "#restart-row-#{b.id}")
+    assert has_element?(view, "#restart-resume", "Resume 1 session")
+    assert second.state == "offered"
   end
 
   test "the banner sits above the Pinned, Waiting and Done strips", %{conn: conn} do

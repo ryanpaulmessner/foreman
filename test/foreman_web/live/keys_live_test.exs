@@ -135,6 +135,44 @@ defmodule ForemanWeb.KeysLiveTest do
     end
   end
 
+  test "every status filter the picker's box handles appears in Keys, d included", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/sessions")
+    render_hook(view, "panels", %{event: "picker"})
+    picker = find_live_child(view, "picker")
+
+    [chips] =
+      picker
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#picker-keys")
+      |> LazyHTML.attribute("data-chips")
+
+    assert chips =~ "d"
+    render_hook(view, "panels", %{event: "escape"})
+    render_hook(view, "panels", %{event: "keys"})
+    assert has_element?(view, "#keys-picker-filters", "In the go-to picker")
+
+    for key <- String.graphemes(chips) do
+      label = Foreman.Picker.status_label(Foreman.Picker.status_for_key(key))
+      row = "#keys-table [data-picker-filter='#{key}']"
+      assert has_element?(view, row <> " th", "#{key} then Space")
+      assert has_element?(view, row <> " td", "Only #{label} sessions")
+    end
+
+    assert has_element?(view, "#keys-table [data-picker-filter='d'] td", "Only Done sessions")
+  end
+
+  test "the Keys list says n also goes to Done sessions", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/sessions")
+    render_hook(view, "panels", %{event: "keys"})
+
+    assert has_element?(
+             view,
+             "#keys-table [data-key='n'][data-prefix=''] td",
+             "Next card, then Done sessions"
+           )
+  end
+
   test "the Keys list shows the picker keys", %{conn: conn} do
     {:ok, view, _} = live(conn, "/sessions")
     render_hook(view, "panels", %{event: "keys"})

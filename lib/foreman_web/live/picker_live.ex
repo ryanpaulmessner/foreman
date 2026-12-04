@@ -23,12 +23,13 @@ defmodule ForemanWeb.PickerLive do
   ]
   @groups [
     waiting: "Waiting on you",
+    done: "Done",
     working: "Working",
     idle: "Idle",
     cards: "Cards",
     pages: "Pages"
   ]
-  @empty_status %{waiting: "waiting on you", working: "working", idle: "idle"}
+  @empty_status %{waiting: "waiting on you", done: "done", working: "working", idle: "idle"}
 
   def mount(_, session, socket) do
     if connected?(socket) do
@@ -63,8 +64,8 @@ defmodule ForemanWeb.PickerLive do
        |> assign(query: query, selected: nil, form: to_form(%{"q" => query}, as: :picker))
        |> refilter()}
 
-  # From the box (`w` then Space) a chip is set and the letter leaves the box; a click
-  # toggles the chip and keeps the text.
+  # From the box (a chip key then Space) a chip is set and the letter leaves the box; a
+  # click toggles the chip and keeps the text.
   def handle_event("chip", %{"key" => key, "box" => true}, socket) do
     case Picker.status_for_key(key) do
       nil ->

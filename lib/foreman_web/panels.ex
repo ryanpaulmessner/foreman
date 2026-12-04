@@ -40,8 +40,11 @@ defmodule ForemanWeb.Panels do
       {:halt,
        socket |> transition(:navigate, nil) |> ForemanWeb.Keys.open(href, close_peek: true)}
 
-  defp info({__MODULE__, :peek, id}, socket), do: {:halt, apply_event(socket, "peek", id)}
+  defp info({__MODULE__, :peek, id}, socket), do: {:halt, peek(socket, id)}
   defp info(_, socket), do: {:cont, socket}
+
+  @doc "Opens the peek of session `id` over the page, as a Peek control does."
+  def peek(socket, id), do: apply_event(socket, "peek", id)
 
   defp apply_event(socket, event, id) do
     id = if event == "peek" && is_binary(id), do: id
@@ -172,6 +175,19 @@ defmodule ForemanWeb.Panels do
                 {binding.label}
               </th>
               <td class="py-1.5 text-foreground-softer">{binding.description}</td>
+            </tr>
+          </tbody>
+          <tbody id="keys-picker-filters">
+            <tr>
+              <th scope="colgroup" colspan="2" class="text-left font-medium pt-4 pb-1.5">
+                In the go-to picker
+              </th>
+            </tr>
+            <tr :for={filter <- Foreman.Keys.picker_filters()} data-picker-filter={filter.key}>
+              <th scope="row" class="text-left font-mono font-medium py-1.5 pr-6 whitespace-nowrap">
+                {filter.label}
+              </th>
+              <td class="py-1.5 text-foreground-softer">{filter.description}</td>
             </tr>
           </tbody>
         </table>

@@ -12,7 +12,7 @@ stateDiagram-v2
     waiting --> skipped: already_running
     starting --> resumed: live
     starting --> not_resumed: failed
-    starting --> unconfirmed: timeout
+    starting --> unconfirmed: timeout, pin_unconfirmed
 ```
 
 | state | event | result | effects |
@@ -25,6 +25,7 @@ stateDiagram-v2
 | none | live | ignored |  |
 | none | failed | ignored |  |
 | none | timeout | ignored |  |
+| none | pin_unconfirmed | ignored |  |
 | waiting | offer | ignored |  |
 | waiting | check | stay | write(check) |
 | waiting | start | -> starting |  |
@@ -32,6 +33,7 @@ stateDiagram-v2
 | waiting | live | ignored |  |
 | waiting | failed | ignored |  |
 | waiting | timeout | ignored |  |
+| waiting | pin_unconfirmed | ignored |  |
 | starting | offer | ignored |  |
 | starting | check | invalid |  |
 | starting | start | invalid |  |
@@ -39,6 +41,7 @@ stateDiagram-v2
 | starting | live | -> resumed |  |
 | starting | failed | -> not_resumed |  |
 | starting | timeout | -> unconfirmed |  |
+| starting | pin_unconfirmed | -> unconfirmed |  |
 | resumed | offer | ignored |  |
 | resumed | check | invalid |  |
 | resumed | start | invalid |  |
@@ -46,6 +49,7 @@ stateDiagram-v2
 | resumed | live | ignored |  |
 | resumed | failed | ignored |  |
 | resumed | timeout | ignored |  |
+| resumed | pin_unconfirmed | ignored |  |
 | not_resumed | offer | ignored |  |
 | not_resumed | check | invalid |  |
 | not_resumed | start | invalid |  |
@@ -53,6 +57,7 @@ stateDiagram-v2
 | not_resumed | live | ignored |  |
 | not_resumed | failed | ignored |  |
 | not_resumed | timeout | ignored |  |
+| not_resumed | pin_unconfirmed | ignored |  |
 | unconfirmed | offer | ignored |  |
 | unconfirmed | check | invalid |  |
 | unconfirmed | start | invalid |  |
@@ -60,6 +65,7 @@ stateDiagram-v2
 | unconfirmed | live | ignored |  |
 | unconfirmed | failed | ignored |  |
 | unconfirmed | timeout | ignored |  |
+| unconfirmed | pin_unconfirmed | ignored |  |
 | skipped | offer | ignored |  |
 | skipped | check | invalid |  |
 | skipped | start | invalid |  |
@@ -67,3 +73,4 @@ stateDiagram-v2
 | skipped | live | ignored |  |
 | skipped | failed | ignored |  |
 | skipped | timeout | ignored |  |
+| skipped | pin_unconfirmed | ignored |  |

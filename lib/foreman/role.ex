@@ -52,6 +52,7 @@ defmodule Foreman.Role do
         Foreman.Config.Watcher,
         Foreman.SpoolWorker,
         Foreman.SessionMonitor,
+        Foreman.RestartResume,
         Foreman.CloseOutNagMonitor,
         Foreman.QueuedNoteMonitor,
         Foreman.Previews.Poller,

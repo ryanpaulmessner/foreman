@@ -75,7 +75,14 @@ defmodule Foreman.RequestAPITest do
     ]
 
     wire = capture_io(fn -> assert CLI.run(args, opts) == 0 end) |> Jason.decode!()
-    assert wire == %{"delivered" => [], "skipped" => [], "kind" => "saved"}
+
+    assert wire == %{
+             "targets" => [],
+             "delivered" => [],
+             "waiting" => [],
+             "skipped" => [],
+             "kind" => "saved"
+           }
   end
 
   test "update CLI edits the existing card and returns a terminal refusal with state" do

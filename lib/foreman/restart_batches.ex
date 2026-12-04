@@ -2,10 +2,14 @@ defmodule Foreman.RestartBatches do
   @moduledoc """
   The stored restart batch (spec decisions 3 and 6). `restart/3` ends the sessions of one
   tmux restart with the reason `restart` and records them in the open batch, with the
-  default checks; the Sessions page reads `current/1`, `check/3` and `dismiss/1`.
+  default checks; the Sessions page reads `current/1`, `check/3`, `resume/1` and
+  `dismiss/1`. The runner (`Foreman.RestartResume`) reads `resuming/0` and writes each
+  row's result with `start_row/3`, `skip_row/2`, `finish_row/4` and `settle/1`.
 
   The state of a batch is owned by `Foreman.RestartBatch` and the result of a row by
-  `Foreman.RestartBatchRow`. Nothing here starts a session.
+  `Foreman.RestartBatchRow`. Nothing here starts a session: `start_row/3` only records,
+  before the launch, that the runner is about to start one. Every write locks the batch
+  row, so the runner, the monitor's restart step and the page never interleave.
   """
   import Ecto.Query
   alias Foreman.{AgentSessions, RestartBatch, RestartBatchRecord, RestartBatchRow, Repo}
@@ -171,6 +175,145 @@ defmodule Foreman.RestartBatches do
       end
     end)
   end
+
+  @doc """
+  Ryan pressed Resume: an offered batch with one or more checked rows starts resuming.
+  The runner starts the checked rows from here on; nothing started before this.
+  """
+  def resume(batch_id) do
+    transact(batch_id, fn batch ->
+      checked =
+        Repo.aggregate(
+          from(r in Row, where: r.batch_id == ^batch.id and r.checked and r.result == "waiting"),
+          :count
+        )
+
+      case RestartBatch.step(RestartBatch.load(batch), :resume, %{checked: checked}) do
+        {:resuming, [start: :rows]} ->
+          batch =
+            batch
+            |> Ecto.Changeset.change(state: RestartBatch.dump(:resuming))
+            |> Repo.update!()
+
+          changed(batch)
+          {:ok, batch}
+
+        error ->
+          error
+      end
+    end)
+  end
+
+  @doc "The batch that is resuming, with its rows in resume order, or nil."
+  def resuming do
+    case Repo.one(from b in RestartBatchRecord, where: b.state == ^RestartBatch.dump(:resuming)) do
+      nil -> nil
+      batch -> %{batch | rows: rows(batch)}
+    end
+  end
+
+  @doc """
+  Records that the runner starts `session_id` now: a checked waiting row of a resuming
+  batch becomes `starting`, with `started_at`. Refused when the batch is not resuming,
+  another row is starting, or the row is not checked and waiting, so a row starts at
+  most one time and at most one row is starting. Commit this before the launch: after a
+  board restart a starting row is never started again.
+
+  A session that ended in a restart keeps the pane id of the old server, which a new
+  server can list again for another pane; that id is cleared here, or the single Resume
+  would refuse with `:still_open`.
+  """
+  def start_row(batch_id, session_id, %DateTime{} = now) do
+    transact(batch_id, fn batch ->
+      with :ok <- resuming?(batch),
+           false <- starting?(batch) && {:error, :busy},
+           %Row{checked: true} = row <- locked_row(batch.id, session_id) || {:error, :not_found},
+           {:starting, []} <- RestartBatchRow.step(RestartBatchRow.load(row), :start, %{}) do
+        row =
+          row
+          |> Ecto.Changeset.change(result: RestartBatchRow.dump(:starting), started_at: now)
+          |> Repo.update!()
+
+        AgentSessions.forget_restart_pane(row.session_id)
+        changed(batch)
+        {:ok, row}
+      else
+        %Row{checked: false} -> {:error, :unchecked}
+        {:error, _} = error -> error
+      end
+    end)
+  end
+
+  @doc "A checked waiting row whose session runs already: `Skipped: already running`."
+  def skip_row(batch_id, session_id),
+    do: finish_row(batch_id, session_id, :already_running, nil)
+
+  @doc """
+  Writes a row's result with a row event (`already_running` from waiting; `live`,
+  `failed`, `timeout` or `pin_unconfirmed` from starting) and `reason`, then steps the
+  batch with `row_finished`: it stays resuming while checked rows wait, else it is done.
+  Returns `{:ok, batch}`, or `{:error, :unchanged}` when the row is not in a state the
+  event leaves.
+  """
+  def finish_row(batch_id, session_id, event, reason) do
+    transact(batch_id, fn batch ->
+      with :ok <- resuming?(batch),
+           %Row{} = row <- locked_row(batch.id, session_id) || {:error, :not_found},
+           was = RestartBatchRow.load(row),
+           {to, []} when to != was <- RestartBatchRow.step(was, event, %{}) do
+        row
+        |> Ecto.Changeset.change(result: RestartBatchRow.dump(to), reason: reason)
+        |> Repo.update!()
+
+        {:ok, row_finished(batch)}
+      else
+        {_, []} -> {:error, :unchanged}
+        {:error, _} = error -> error
+      end
+    end)
+  end
+
+  @doc """
+  A resuming batch with no row starting and no checked row waiting is done (a board
+  restart after the last row's result was written). Returns `{:ok, batch}`.
+  """
+  def settle(batch_id) do
+    transact(batch_id, fn batch ->
+      with :ok <- resuming?(batch),
+           false <- starting?(batch) && {:error, :busy} do
+        {:ok, row_finished(batch)}
+      end
+    end)
+  end
+
+  defp row_finished(batch) do
+    rows_left =
+      Repo.exists?(
+        from r in Row, where: r.batch_id == ^batch.id and r.checked and r.result == "waiting"
+      )
+
+    batch =
+      case RestartBatch.step(:resuming, :row_finished, %{rows_left: rows_left}) do
+        {:resuming, [start: :next]} ->
+          batch
+
+        {:done, []} ->
+          batch |> Ecto.Changeset.change(state: RestartBatch.dump(:done)) |> Repo.update!()
+      end
+
+    changed(batch)
+    batch
+  end
+
+  defp resuming?(batch),
+    do: if(RestartBatch.load(batch) == :resuming, do: :ok, else: {:error, :not_resuming})
+
+  defp starting?(batch),
+    do:
+      Repo.exists?(
+        from r in Row,
+          where: r.batch_id == ^batch.id and r.result == ^RestartBatchRow.dump(:starting)
+      )
 
   @doc "Dismiss: the banner closes; the sessions keep their own Resume button."
   def dismiss(batch_id) do

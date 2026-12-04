@@ -8,7 +8,10 @@ export const PickerBox = {
     this.input.focus()
     const {text, enter} = typedBeforeBox
     Object.assign(typedBeforeBox, {text: "", enter: null})
-    if (text) {
+    const early = this.chipTypedBeforeBox(text)
+    if (early) {
+      this.pushEvent("chip", {key: early, box: true})
+    } else if (text) {
       this.input.value = text
       this.input.dispatchEvent(new Event("input", {bubbles: true}))
     }
@@ -38,7 +41,12 @@ export const PickerBox = {
     }
     this.input.addEventListener("keydown", this.onKey)
   },
-  // `w`, `k` or `i` alone in the box, the caret after it.
+  // A chip key then Space, typed after / and before the box joined.
+  chipTypedBeforeBox(text) {
+    const key = text.toLowerCase()
+    return key.length === 2 && key[1] === " " && this.el.dataset.chips.includes(key[0]) ? key[0] : null
+  },
+  // A chip key (`w`, `d`, `k` or `i`) alone in the box, the caret after it.
   chipKey() {
     const value = this.input.value.toLowerCase()
     const caretAtEnd = this.input.selectionStart === this.input.value.length

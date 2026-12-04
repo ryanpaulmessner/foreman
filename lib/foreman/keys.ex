@@ -18,7 +18,7 @@ defmodule Foreman.Keys do
       binding("k", "up", "Previous row"),
       binding("Enter", "open", "Open the highlighted row"),
       binding(" ", "peek", "Peek at the highlighted session", "Space"),
-      binding("n", "next", "Next pending card"),
+      binding("n", "next", "Next card, then Done sessions"),
       binding("g", "prefix", "Go to a page"),
       page("n", "/needs-you", "Needs you"),
       page("s", "/sessions", "Sessions"),
@@ -32,6 +32,20 @@ defmodule Foreman.Keys do
       binding("?", "keys", "Show or close Keys"),
       binding("Escape", "escape", "Close the top panel", "Esc")
     ]
+  end
+
+  @doc """
+  The go-to picker's status filters for the Keys list. The picker's box reads the same
+  list (`Foreman.Picker.statuses/0`), so the two cannot differ.
+  """
+  def picker_filters do
+    for status <- Foreman.Picker.statuses() do
+      %{
+        key: status.key,
+        label: status.key <> " then Space",
+        description: "Only #{status.label} sessions"
+      }
+    end
   end
 
   defp binding(key, action, description, label \\ nil),
