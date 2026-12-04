@@ -2,7 +2,7 @@
 id: fm-2a4.6
 title: "Notify Ryan when a coordinator finishes its turn"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-2a4.4"]
