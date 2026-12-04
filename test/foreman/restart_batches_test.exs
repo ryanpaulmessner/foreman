@@ -184,7 +184,14 @@ defmodule Foreman.RestartBatchesTest do
 
       assert RestartBatch.step(:none, :restart, %{}) == {:offered, [create: :batch, add: :rows]}
       assert RestartBatch.step(:offered, :restart, %{}) == {:offered, [add: :rows]}
-      assert RestartBatch.step(:offered, :resume, %{}) == {:resuming, [start: :rows]}
+      assert RestartBatch.step(:offered, :resume, %{checked: 2}) == {:resuming, [start: :rows]}
+      # Nothing starts without a press, and a press with nothing checked starts nothing.
+      assert {:error, _} = RestartBatch.step(:offered, :resume, %{checked: 0})
+      assert {:error, _} = RestartBatch.step(:offered, :resume, %{})
+
+      for state <- [:none, :resuming, :done, :dismissed, :expired, :interrupted],
+          do: assert({:error, _} = RestartBatch.step(state, :resume, %{checked: 1}))
+
       assert RestartBatch.step(:offered, :dismiss, %{}) == {:dismissed, []}
       assert RestartBatch.step(:offered, :expire, day) == {:expired, []}
       assert RestartBatch.step(:offered, :expire, early) == {:offered, []}
@@ -223,6 +230,21 @@ defmodule Foreman.RestartBatchesTest do
       assert RestartBatchRow.step(:starting, :live, %{}) == {:resumed, []}
       assert RestartBatchRow.step(:starting, :failed, %{}) == {:not_resumed, []}
       assert RestartBatchRow.step(:starting, :timeout, %{}) == {:unconfirmed, []}
+      assert RestartBatchRow.step(:starting, :pin_unconfirmed, %{}) == {:unconfirmed, []}
+
+      # A row never goes back to waiting, so it starts at most one time.
+      for state <- [:starting, :resumed, :not_resumed, :unconfirmed, :skipped] do
+        assert {:error, _} = RestartBatchRow.step(state, :start, %{})
+
+        for event <- [:offer, :already_running, :live, :failed, :timeout, :pin_unconfirmed] do
+          {next, _} = RestartBatchRow.step(state, event, %{resumable: true})
+          refute next == :waiting
+        end
+      end
+
+      # A waiting row cannot finish without starting, except as skipped.
+      for event <- [:live, :failed, :timeout, :pin_unconfirmed],
+          do: assert(RestartBatchRow.step(:waiting, event, %{}) == {:waiting, []})
     end
   end
 end

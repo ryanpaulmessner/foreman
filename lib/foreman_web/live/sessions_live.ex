@@ -194,6 +194,16 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
+  def handle_event("restart-resume", _, socket) do
+    with %{id: batch_id} <- socket.assigns.restart_batch,
+         {:ok, _} <- Foreman.RestartBatches.resume(batch_id) do
+      Foreman.RestartResume.poke()
+      {:noreply, refresh(socket)}
+    else
+      _ -> {:noreply, refresh(socket)}
+    end
+  end
+
   def handle_event("restart-dismiss", _, socket) do
     with %{id: batch_id} <- socket.assigns.restart_batch,
          {:ok, _} <- Foreman.RestartBatches.dismiss(batch_id) do

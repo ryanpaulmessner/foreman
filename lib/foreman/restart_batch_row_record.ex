@@ -2,7 +2,8 @@ defmodule Foreman.RestartBatchRowRecord do
   @moduledoc """
   One session in a restart batch: its check and its result (owned by
   `Foreman.RestartBatchRow`). `reason` is why a waiting row is not checked by default
-  (`idle`, `paid_model`), or the board's text for why it cannot resume.
+  (`idle`, `paid_model`), the board's text for why it cannot resume, or why its start
+  failed. `started_at` is when the board started its session (the 2 s and 60 s rules).
   """
   use Ecto.Schema
 
@@ -13,5 +14,6 @@ defmodule Foreman.RestartBatchRowRecord do
     field :checked, :boolean
     field :result, :string
     field :reason, :string
+    field :started_at, :utc_datetime_usec
   end
 end

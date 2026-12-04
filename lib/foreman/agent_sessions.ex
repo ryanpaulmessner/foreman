@@ -322,6 +322,22 @@ defmodule Foreman.AgentSessions do
   end
 
   @doc """
+  Clears the pane id of a dead row that ended in a tmux restart: that id belongs to the
+  old server, and a new server can list it again for another pane. A live row, or one
+  that ended for another reason, is left alone.
+  """
+  def forget_restart_pane(id) do
+    Repo.update_all(
+      from(s in AgentSession,
+        where: s.id == ^id and not is_nil(s.ended_at) and s.end_reason == "restart"
+      ),
+      set: [pane_id: nil]
+    )
+
+    :ok
+  end
+
+  @doc """
   A resumed or new session's pane (Decision 20): the row keeps its id, `pane_id` changes.
   `last_seen_at` moves too, so a monitor listing read before the pane opened never ends it.
   """

@@ -15,6 +15,10 @@ config :foreman,
   ecto_repos: [Foreman.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# The banner's Resume (spec decision 4), in ms: how often the runner looks, the least time
+# between two starts, and how long a session may stay "starting".
+config :foreman, :restart_resume, tick: 1_000, gap: 2_000, timeout: 60_000
+
 config :foreman, Oban,
   repo: Foreman.Repo,
   engine: Oban.Engines.Basic,
