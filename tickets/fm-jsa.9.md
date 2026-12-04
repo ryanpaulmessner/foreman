@@ -2,7 +2,7 @@
 id: fm-jsa.9
 title: "Prompt reader cannot read a fresh Claude screen: OSC 8 link in the startup notice, reverse-video cursor in the placeholder"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: []
