@@ -1,0 +1,48 @@
+{
+  "intro": "The board now has keyboard keys. j and k move a highlight through the Sessions tree and grid and the Needs you list, Enter opens the highlighted row, Space opens its peek, n opens the next pending card, g and a letter goes to a page, ? shows the list of keys, and Esc closes the panel on top. Keys do nothing while you type in a box. The recorder can only click, so in play mode press the keys named in each step yourself.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "Open Sessions and press j a few times",
+      "changed": "A 2 px outline in the primary colour marks one row. It starts on the first row (the Pinned row) and follows the order drawn on screen. Press k to go back up.",
+      "do": ["goto /sessions", "wait #session-tree"],
+      "see": "The highlight moves row by row through Pinned, Waiting on you and the tree. Rows under a folded coordinator are skipped.",
+      "check": "#pinned-row-de014d06-da28-49b2-88e9-ba938d85faa5[data-key-row]"
+    },
+    {
+      "say": "Press Space, then ?",
+      "changed": "Space opens the highlighted session's peek. ? opens the Keys list over the peek.",
+      "do": ["goto /sessions?peek=de014d06-da28-49b2-88e9-ba938d85faa5", "wait #peek-panel"],
+      "see": "The peek, then the Keys list on top of it with every key and the line \"Esc closes this. Keys do nothing while you type in a box.\"",
+      "check": "#peek-panel"
+    },
+    {
+      "say": "Press Esc twice",
+      "changed": "One Esc closes one thing: first the Keys list, then the peek. The highlight stays where it was.",
+      "do": ["goto /sessions", "wait #session-tree"],
+      "see": "The Sessions page with the same row highlighted.",
+      "check": "#session-tree"
+    },
+    {
+      "say": "Press n on any page",
+      "changed": "n opens the next pending card in Needs you order, after the open one; after the last card it starts again.",
+      "do": ["goto /needs-you?card=49249de8-591d-41f8-8c2d-b65eb310205e", "wait #pending-requests"],
+      "see": "Each n opens the next card; with no cards n does nothing.",
+      "check": "#card-open-49249de8-591d-41f8-8c2d-b65eb310205e"
+    },
+    {
+      "say": "Type j n g ? in the card's text box",
+      "changed": "Keys do nothing while a text box has focus. Esc still works there.",
+      "do": ["fill \"textarea[name='decision[note]']\" jng?"],
+      "see": "The box shows jng? and nothing else happens.",
+      "check": "textarea[name='decision[note]']"
+    },
+    {
+      "say": "Press g then s",
+      "changed": "g and a letter go to a page: n Needs you, s Sessions, a Answers, i Initiatives, w This week, p Pull requests. Going to a page closes an open peek.",
+      "do": ["goto /sessions"],
+      "see": "The Sessions page.",
+      "check": "#sessions-page"
+    }
+  ]
+}
