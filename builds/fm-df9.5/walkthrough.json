@@ -1,0 +1,79 @@
+{
+  "intro": "The keys and the picker now know about Done sessions (finished, not yet seen). n goes through the pending cards and then, after the last card, through the Done sessions one by one, each in a peek on the Sessions page, and then back to the first card. The go-to picker has a Done group between Waiting on you and Working, and d then Space shows only Done sessions. A peek that stays open 2 s in a focused tab counts as seeing the session, so its Done mark clears. The recorder cannot press keys, so it clicks the Peek buttons; each step says which keys to press in play mode.",
+  "seed": [
+    ". /private/tmp/picker-done/preview/env && mix run /private/tmp/picker-done/preview/seed.exs"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions",
+      "changed": "Nothing new here: three sessions are Done (picker, release and finished-build). The n key and the picker use this Done list, in this order.",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip"
+      ],
+      "see": "Waiting on you 2 and Done 3 above the tree.",
+      "check": "#done-strip"
+    },
+    {
+      "say": "On Needs you, press n twice",
+      "changed": "As before, n opens the next pending card in Needs you's order: the first card, then the second.",
+      "do": [
+        "goto /needs-you",
+        "wait #pending-requests"
+      ],
+      "see": "In play mode: the first card opens, then the second.",
+      "check": "#pending-requests"
+    },
+    {
+      "say": "Press n after the last card",
+      "changed": "New: after the last card, n goes to the Sessions page and opens the peek of the first Done session in the Sessions order (picker). More n presses go to release, then finished-build, then back to the first card. The recording clicks picker's Peek button in the Done strip, which opens the same peek.",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip",
+        "click #done-sessions button[aria-label='Peek at picker']",
+        "wait #peek-panel"
+      ],
+      "see": "picker's peek on the right, with the green Done badge.",
+      "check": "#peek-state-label"
+    },
+    {
+      "say": "Keep the peek open for 2 seconds",
+      "changed": "New: a peek shown for 2 s in a focused, visible tab counts as seeing the session, the same rule as the session page's output tab. A tab in the background, or a peek closed sooner, leaves Done.",
+      "do": [
+        "wait #peek-state-label.bg-sunken"
+      ],
+      "see": "The peek badge turns Idle; behind the peek the Done count drops to 2 and picker leaves the Done strip.",
+      "check": "#peek-state-label.bg-sunken"
+    },
+    {
+      "say": "Press Esc to close the peek, then / to open the picker",
+      "changed": "New: the picker lists Done sessions in their own group, between Waiting on you and Working; they are no longer in Idle. A chip for Done sits in the box: Waiting w, Done d, Working k, Idle i.",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip"
+      ],
+      "see": "In play mode: the groups Waiting on you, Done (finished-build and release), Working, Idle, then the cards and the pages.",
+      "check": "#done-strip"
+    },
+    {
+      "say": "In the picker, type d then Space, then Backspace",
+      "changed": "New: d then Space keeps only the Done sessions and turns the Done chip on (filled, with a check). Backspace in the empty box turns it off. With no Done session, the picker says \"No session is done.\" with a Remove the Done filter button.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "In play mode: only the Done sessions with the Done chip on, then the full list again.",
+      "check": "#session-tree"
+    },
+    {
+      "say": "Press ?",
+      "changed": "New: the Keys list says n goes to the \"Next card, then Done sessions\", and a part \"In the go-to picker\" lists w, d, k and i then Space.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "In play mode: the Keys list with \"d then Space: Only Done sessions\".",
+      "check": "#panels-controller"
+    }
+  ]
+}

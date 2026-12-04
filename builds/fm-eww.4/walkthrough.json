@@ -1,0 +1,79 @@
+{
+  "intro": "The restart banner's Resume button now works. It resumes the checked sessions one at a time: the main coordinator, then other coordinators, then builds, each through the same Resume as the session page, with a Pi build on its stored model, pinned. The seed starts six stub sessions on a scratch tmux server, kills that server and starts it again; the board finds the restart by itself. Stub agents stand in for Claude and Pi, so no model is called.",
+  "seed": [
+    "/Users/ryanmessner/dev/foreman/builds/fm-eww.4/evidence/try-it-seed.sh"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions after the restart",
+      "changed": "Resume is on now. It names how many checked sessions it will start.",
+      "do": [
+        "goto /sessions",
+        "wait #restart-banner"
+      ],
+      "see": "6 sessions ended when tmux restarted, with a Resume 4 sessions button and Dismiss.",
+      "check": "#restart-banner[data-state='offered'] #restart-resume:not([disabled]):has-text('Resume 4 sessions')"
+    },
+    {
+      "say": "Nothing has started yet",
+      "changed": "Nothing starts before you press Resume. The paid Pi build is not checked, and demo-no-id cannot resume.",
+      "do": [
+        "wait #restart-rows"
+      ],
+      "see": "Every row still has its checkbox or its reason; demo-build-paid says not checked: paid model.",
+      "check": "#restart-rows:has(li:has-text('demo-build-paid'):has-text('not checked: paid model') input:not(:checked)):has(li:has-text('demo-no-id'):not(:has(input)))"
+    },
+    {
+      "say": "Uncheck a build",
+      "changed": "An unchecked session never starts from the banner.",
+      "do": [
+        "click #restart-rows li:has-text('demo-build-2') input",
+        "wait #restart-resume:has-text('Resume 3 sessions')"
+      ],
+      "see": "demo-build-2 is unchecked and the button reads Resume 3 sessions.",
+      "check": "#restart-rows li:has-text('demo-build-2') input:not(:checked)"
+    },
+    {
+      "say": "Press Resume",
+      "changed": "The button becomes a progress line. Only the chosen rows stay, each with its result. The main coordinator starts first. The panel moves left so the results stay in view.",
+      "do": [
+        "click #__walkthrough_panel #side",
+        "click #restart-resume",
+        "wait #restart-progress"
+      ],
+      "see": "Resuming 1 of 3… and three rows: demo-main, demo-epic and demo-build-1. demo-build-2, the paid build and demo-no-id are gone from the list.",
+      "check": "#restart-banner[data-state='resuming']:not(:has(input)):not(:has(li:has-text('demo-build-2')))"
+    },
+    {
+      "say": "The coordinators resume first, one at a time",
+      "changed": "The next session starts when the one before has left Starting, and not less than 2 s after it.",
+      "do": [
+        "wait #restart-rows li:has-text('demo-main'):has-text('Resumed')",
+        "wait #restart-rows li:has-text('demo-epic'):has-text('Resumed')"
+      ],
+      "see": "demo-main shows Resumed, then demo-epic shows Resumed.",
+      "check": "#restart-rows li:has-text('demo-epic'):has-text('Resumed')"
+    },
+    {
+      "say": "Then the Pi build, on its stored model",
+      "changed": "The Pi build opens in its coordinator's window, on its stored model, and the board pins that model in Pi.",
+      "do": [
+        "wait #restart-rows li:has-text('demo-build-1'):not(:has-text('Waiting'))",
+        "wait #restart-done",
+        "wait #restart-done"
+      ],
+      "see": "demo-build-1 shows Resumed, and the banner says 3 resumed, 0 not resumed.",
+      "check": "#restart-done:has-text('3 resumed, 0 not resumed.')"
+    },
+    {
+      "say": "Dismiss the done banner",
+      "changed": "Dismiss closes the banner. The resumed sessions are in the list as live sessions.",
+      "do": [
+        "click #restart-dismiss",
+        "click #__walkthrough_panel #side"
+      ],
+      "see": "The banner is gone; demo-main, demo-epic and demo-build-1 are listed as running.",
+      "check": "#sessions-content:not(:has(#restart-banner))"
+    }
+  ]
+}
