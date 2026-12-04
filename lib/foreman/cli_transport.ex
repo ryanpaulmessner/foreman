@@ -15,6 +15,7 @@ defmodule Foreman.CLITransport do
   @return_budget 50
   @reply_limit 2_000
   @retry_interval 100
+  @reads ["show", "ls", "wait", "session_explain", "send_status"]
 
   def deliver(request, opts \\ []) do
     opts =
@@ -33,7 +34,7 @@ defmodule Foreman.CLITransport do
     {event, body} =
       if event in [:not_sent, :timed_out, :rejected] and
            (request["transient"] == true or
-              request["action"] in ["show", "ls", "wait", "session_explain"]),
+              request["action"] in @reads),
          do: {:not_queued, body},
          else: {event, body}
 
@@ -104,7 +105,7 @@ defmodule Foreman.CLITransport do
   @doc "Whether a command uses confirmed delivery and group A exit codes."
   def confirmed?(request) do
     request["transient"] != true and request["request_kind"] != "session_waiting" and
-      (request["action"] in ["ask", "ask_update", "withdraw", "card_reply", "answer"] or
+      (request["action"] in ["ask", "ask_update", "withdraw", "card_reply", "answer", "send"] or
          (request["action"] == "event" and request["kind"] == "epic"))
   end
 
@@ -184,7 +185,7 @@ defmodule Foreman.CLITransport do
   end
 
   defp result(:saved, body, %{"action" => action})
-       when action in ["show", "ls", "wait", "session_explain"],
+       when action in @reads,
        do: body
 
   defp result(:saved, body, _request), do: Map.put(body, "kind", "saved")
@@ -238,7 +239,7 @@ defmodule Foreman.CLITransport do
         "hint" => hint
       })
 
-    if request["action"] in ["show", "ls", "wait", "session_explain"],
+    if request["action"] in @reads,
       do: body,
       else: Map.put(body, "request_id", request["request_id"])
   end

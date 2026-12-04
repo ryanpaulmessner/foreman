@@ -9,7 +9,7 @@ stateDiagram-v2
     offered --> offered: restart / add(rows)
     fsm_set_2 --> interrupted: restart / offer(batch)
     offered --> offered: check / write(check)
-    offered --> resuming: resume / start(rows)
+    offered --> resuming: resume [any_checked?] / start(rows)
     fsm_set_5 --> dismissed: dismiss
     offered --> expired: expire [day_passed?]
     done --> dismissed: expire [day_passed?]
@@ -33,7 +33,8 @@ stateDiagram-v2
 | none | board_started | ignored |  |
 | offered | restart | stay | add(rows) |
 | offered | check | stay | write(check) |
-| offered | resume | -> resuming | start(rows) |
+| offered | resume [any_checked?] | -> resuming | start(rows) |
+| offered | resume | invalid |  |
 | offered | dismiss | -> dismissed |  |
 | offered | expire [day_passed?] | -> expired |  |
 | offered | expire | ignored |  |

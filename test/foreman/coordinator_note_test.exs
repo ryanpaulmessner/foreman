@@ -43,9 +43,14 @@ defmodule Foreman.CoordinatorNoteTest do
   } do
     socket = Foreman.TestTmux.socket("fm-note")
     old = Application.get_env(:foreman, :external_tmux_socket)
+    old_queue = Application.get_env(:foreman, :session_controls_tmux)
     Application.put_env(:foreman, :external_tmux_socket, socket)
+    # The command's queue check uses the real tmux runner, on the isolated socket.
+    Application.put_env(:foreman, :session_controls_tmux, [])
 
     on_exit(fn ->
+      Application.put_env(:foreman, :session_controls_tmux, old_queue)
+
       if old,
         do: Application.put_env(:foreman, :external_tmux_socket, old),
         else: Application.delete_env(:foreman, :external_tmux_socket)
@@ -105,9 +110,15 @@ defmodule Foreman.CoordinatorNoteTest do
 
     assert {200, %{"delivered" => [%{"name" => "coord"}], "skipped" => []}} =
              Foreman.AgentCommands.execute(command)
+
+    assert Repo.aggregate(
+             from(n in Foreman.QueuedNotes.Note, where: n.kind == "note_to_all"),
+             :count
+           ) ==
+             1
   end
 
-  test "Pi coordinators receive notes only at an empty idle editor" do
+  test "Pi coordinators receive notes only at an empty idle editor; the others wait" do
     for n <- 1..6 do
       {:ok, _} =
         Foreman.SessionRegistry.register(%{
@@ -156,11 +167,8 @@ defmodule Foreman.CoordinatorNoteTest do
              )
 
     assert Enum.map(result.delivered, & &1.name) == ~w(pi-1 pi-2 pi-3 pi-4)
-
-    assert Enum.map(result.skipped, &{&1.name, &1.reason}) == [
-             {"pi-5", "prompt_busy"},
-             {"pi-6", "prompt_busy"}
-           ]
+    assert Enum.map(result.waiting, & &1.name) == ~w(pi-5 pi-6)
+    assert result.skipped == []
 
     for n <- 1..4 do
       pane = "%#{n}"
@@ -171,7 +179,7 @@ defmodule Foreman.CoordinatorNoteTest do
     refute_receive {:typed, _, _}
   end
 
-  test "broadcast reaches idle coordinators once and reports busy, ended and missing panes" do
+  test "broadcast reaches idle coordinators once; busy and missing panes wait, ended are listed" do
     for {name, pane} <- [
           {"idle", "%1"},
           {"busy", "%2"},
@@ -223,10 +231,11 @@ defmodule Foreman.CoordinatorNoteTest do
                key_delay: 0
              )
 
-    assert length(result.delivered) == 1
+    assert Enum.map(result.delivered, & &1.name) == ["idle"]
+    assert Enum.sort(Enum.map(result.waiting, & &1.name)) == ~w(busy gone)
 
     assert Enum.sort(Enum.map(result.skipped, & &1.reason)) ==
-             ~w(already_delivered prompt_busy session_ended window_gone)
+             ~w(already_delivered session_ended)
 
     assert typed_text("%1") == "[foreman note from source] Use a test partition"
     assert_receive {:enter, "%1"}
@@ -332,6 +341,14 @@ defmodule Foreman.CoordinatorNoteTest do
       :ok
     end)
 
+    Mimic.stub(Foreman.SessionTmux, :prompt_ready, fn _, _ -> :ok end)
+    Mimic.stub(Foreman.SessionTmux, :with_source_lock, fn _, fun, _ -> fun.() end)
+
+    Mimic.stub(Foreman.SessionTmux, :type_source, fn source, text, _ ->
+      send(parent, {:queued, source, text})
+      :entered
+    end)
+
     assert :ok = Foreman.CoordinatorNote.send_to("owner", "Review s-1")
     assert_receive {:note, %{server: :default, target: "%2", harness: "claude"}, _}
 
@@ -343,8 +360,14 @@ defmodule Foreman.CoordinatorNoteTest do
     Foreman.AgentSessionFixtures.agent_session(name: "dispatch-only", pane_id: "%30")
 
     # The broadcast reaches the live pane once; the moved name's old pane is not a recipient.
+    idle_rows()
+
     assert {:ok,
             %{delivered: [%{name: "owner", pane: "%2"}, %{name: "s-9", pane: "@12"}], skipped: []}} =
              Foreman.CoordinatorNote.send("claude", "source", "Note")
+
+    assert_receive {:queued, %{server: :default, target: "%2"}, "[foreman note from source] Note"}
+    assert_receive {:queued, %{server: :board, target: "@12"}, _}
+    refute_receive {:queued, _, _}
   end
 end
