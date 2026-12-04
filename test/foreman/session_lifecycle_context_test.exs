@@ -317,7 +317,9 @@ defmodule Foreman.SessionLifecycleContextTest do
 
       facts = AgentSessions.label_facts(AgentSessions.get(build.id))
       assert facts.parent_ended_at == AgentSessions.get(coord.id).ended_at
-      assert %{second: "Parent ended just now"} = ForemanWeb.SessionState.view(facts)
+
+      assert %{second: "Parent ended just now · activity rule"} =
+               ForemanWeb.SessionState.view(facts)
     end
 
     test "R9 and R2: a session that ends with an open card keeps the card and waits on you" do

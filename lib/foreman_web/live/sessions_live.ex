@@ -403,7 +403,12 @@ defmodule ForemanWeb.SessionsLive do
       |> Enum.map(fn row ->
         %{
           row: row,
-          facts: AgentSessions.label_facts(row),
+          facts:
+            Map.put(
+              AgentSessions.label_facts(row),
+              :pane_unreadable,
+              socket.assigns.connection == :tmux_error
+            ),
           cards: AgentSessions.open_cards(row.id)
         }
       end)
@@ -471,7 +476,11 @@ defmodule ForemanWeb.SessionsLive do
         %{
           id: row.id,
           row: row,
-          view: SessionState.view(AgentSessions.label_facts(row)),
+          view:
+            row
+            |> AgentSessions.label_facts()
+            |> Map.put(:pane_unreadable, socket.assigns.connection == :tmux_error)
+            |> SessionState.view(),
           children_live: false,
           coordinator: if(row.kind == "build", do: AgentSessions.coordinator(row)),
           title: Foreman.SessionHistory.title(row)

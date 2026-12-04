@@ -99,9 +99,9 @@ defmodule Foreman.CLIHelp do
     tickets: @tickets,
     answer: @answer,
     session_explain: """
-    file|string|Read a saved UTF-8 screen from this file (required).
-    title|string|Terminal title for the observation (required).
-    harness|string|Agent harness: claude or pi (required).
+    file|string|Read a saved UTF-8 screen offline instead of a live session.
+    title|string|Terminal title (required with --file).
+    harness|string|Agent harness: claude or pi (required with --file).
     command|string|Foreground command; defaults to the harness name.
     json|boolean|Print the decision as JSON.
     """,
@@ -170,8 +170,8 @@ defmodule Foreman.CLIHelp do
     {"session capture", "[--pane <%id>] [--name <name>]", "Save the session pane output.",
      [:board]},
     {"session explain",
-     "--file <screen.txt> --title <title> --harness <claude|pi> [--command <command>] [--json]",
-     "Explain the status of a saved screen offline; live-session names are not supported.",
+     "<name> [--json] | --file <screen.txt> --title <title> --harness <claude|pi> [--command <command>] [--json]",
+     "Explain a live session through the board, or a saved screen offline. Never queued.",
      [:session_explain]},
     {"session-hook", "<event> <ticket-id> [options]",
      "Read hook JSON on stdin and record session activity.", [:board]},

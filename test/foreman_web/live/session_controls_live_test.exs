@@ -306,7 +306,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
              "#session-next-step #session-control-retry[phx-disable-with='Trying…']"
            )
 
-    assert has_element?(view, "#session-state-second", "not checked since")
+    assert has_element?(view, "#session-state-second", "The board cannot read this pane now.")
     refute has_element?(view, "#session-stop")
 
     assert has_element?(

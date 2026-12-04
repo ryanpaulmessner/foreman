@@ -463,6 +463,9 @@ defmodule Foreman.AgentSessions do
     %{
       state: row.state,
       status_signal: row.status_signal,
+      status_rule: row.status_rule,
+      last_seen_at: row.last_seen_at || row.started_at,
+      output_at: row.output_at,
       kind: row.kind,
       open_cards: length(cards),
       snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
