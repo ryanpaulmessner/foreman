@@ -12,6 +12,11 @@ stateDiagram-v2
     keys_over_peek --> peek_open: escape
     keys_over_peek --> peek_open: close
     keys_over_peek --> peek_open: outside
+    page_only --> picker_open: picker
+    peek_open --> picker_over_peek: picker
+    picker_over_peek --> peek_open: escape
+    picker_over_peek --> peek_open: close
+    picker_over_peek --> peek_open: outside
     fsm_any --> peek_open: peek
     fsm_any --> page_only: escape
     fsm_any --> page_only: close
@@ -24,6 +29,7 @@ stateDiagram-v2
 | state | event | result | effects |
 | --- | --- | --- | --- |
 | page_only | keys | -> keys_open |  |
+| page_only | picker | -> picker_open |  |
 | page_only | peek | -> peek_open |  |
 | page_only | escape | -> page_only |  |
 | page_only | close | -> page_only |  |
@@ -31,6 +37,7 @@ stateDiagram-v2
 | page_only | back | -> page_only |  |
 | page_only | navigate | -> page_only |  |
 | peek_open | keys | -> keys_over_peek |  |
+| peek_open | picker | -> picker_over_peek |  |
 | peek_open | peek | -> peek_open |  |
 | peek_open | escape | -> page_only |  |
 | peek_open | close | -> page_only |  |
@@ -38,6 +45,7 @@ stateDiagram-v2
 | peek_open | back | -> page_only |  |
 | peek_open | navigate | -> page_only |  |
 | keys_open | keys | -> page_only |  |
+| keys_open | picker | ignored |  |
 | keys_open | peek | -> peek_open |  |
 | keys_open | escape | -> page_only |  |
 | keys_open | close | -> page_only |  |
@@ -45,9 +53,26 @@ stateDiagram-v2
 | keys_open | back | -> page_only |  |
 | keys_open | navigate | -> page_only |  |
 | keys_over_peek | keys | -> peek_open |  |
+| keys_over_peek | picker | ignored |  |
 | keys_over_peek | peek | -> peek_open |  |
 | keys_over_peek | escape | -> peek_open |  |
 | keys_over_peek | close | -> peek_open |  |
 | keys_over_peek | outside | -> peek_open |  |
 | keys_over_peek | back | -> page_only |  |
 | keys_over_peek | navigate | -> page_only |  |
+| picker_open | keys | ignored |  |
+| picker_open | picker | ignored |  |
+| picker_open | peek | -> peek_open |  |
+| picker_open | escape | -> page_only |  |
+| picker_open | close | -> page_only |  |
+| picker_open | outside | -> page_only |  |
+| picker_open | back | -> page_only |  |
+| picker_open | navigate | -> page_only |  |
+| picker_over_peek | keys | ignored |  |
+| picker_over_peek | picker | ignored |  |
+| picker_over_peek | peek | -> peek_open |  |
+| picker_over_peek | escape | -> peek_open |  |
+| picker_over_peek | close | -> peek_open |  |
+| picker_over_peek | outside | -> peek_open |  |
+| picker_over_peek | back | -> page_only |  |
+| picker_over_peek | navigate | -> page_only |  |

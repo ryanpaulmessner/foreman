@@ -1,5 +1,9 @@
 defmodule ForemanWeb.Panels do
-  @moduledoc "Shared page hooks. Controls dispatch foreman:panels with event=peek and id."
+  @moduledoc """
+  Shared page hooks. Controls dispatch foreman:panels with event=peek and id. The picker
+  (`ForemanWeb.PickerLive`) sends `{ForemanWeb.Panels, :go, href}` or
+  `{ForemanWeb.Panels, :peek, id}` to the page it is open on.
+  """
   use ForemanWeb, :html
   import Phoenix.LiveView
 
@@ -8,6 +12,7 @@ defmodule ForemanWeb.Panels do
     |> assign(panels: %{state: Foreman.Panels.__fsm__(:initial), id: nil}, panels_uri: nil)
     |> attach_hook(:panels_params, :handle_params, &params/3)
     |> attach_hook(:panels_events, :handle_event, &event/3)
+    |> attach_hook(:panels_picker, :handle_info, &info/2)
   end
 
   defp params(params, uri, socket) do
@@ -16,13 +21,30 @@ defmodule ForemanWeb.Panels do
     socket =
       if path in ["/sessions", "/needs-you"], do: select(socket, params["peek"]), else: socket
 
-    {:cont, assign(socket, :panels_uri, uri)}
+    {:cont, assign(socket, panels_uri: uri, panels: Map.put(socket.assigns.panels, :path, path))}
   end
 
   @events Map.new(Foreman.Panels.__fsm__(:events), &{Atom.to_string(&1), &1})
+  @peek_states [:peek_open, :keys_over_peek, :picker_over_peek]
+  @picker_states [:picker_open, :picker_over_peek]
 
-  defp event("panels", %{"event" => event} = params, socket) when is_map_key(@events, event) do
-    id = if event == "peek" && is_binary(params["id"]), do: params["id"]
+  defp event("panels", %{"event" => event} = params, socket) when is_map_key(@events, event),
+    do: {:halt, apply_event(socket, event, params["id"])}
+
+  defp event("panels", _, socket), do: {:halt, socket}
+  defp event(_, _, socket), do: {:cont, socket}
+
+  # Enter on a picker row closes every panel, the peek included, and goes there.
+  defp info({__MODULE__, :go, href}, socket),
+    do:
+      {:halt,
+       socket |> transition(:navigate, nil) |> ForemanWeb.Keys.open(href, close_peek: true)}
+
+  defp info({__MODULE__, :peek, id}, socket), do: {:halt, apply_event(socket, "peek", id)}
+  defp info(_, socket), do: {:cont, socket}
+
+  defp apply_event(socket, event, id) do
+    id = if event == "peek" && is_binary(id), do: id
     path = URI.parse(socket.assigns.panels_uri).path
     id = if path == "/sessions/#{id}", do: nil, else: id
     event = if event == "peek" && is_nil(id), do: :close, else: @events[event]
@@ -30,37 +52,38 @@ defmodule ForemanWeb.Panels do
     socket = transition(socket, event, id)
     id = socket.assigns.panels.id
 
-    socket =
-      if path in ["/sessions", "/needs-you"] and id != previous_id do
-        uri = URI.parse(socket.assigns.panels_uri)
-        query = URI.decode_query(uri.query || "")
-        query = if id, do: Map.put(query, "peek", id), else: Map.delete(query, "peek")
-        query = URI.encode_query(query)
-        push_patch(socket, to: path <> if(query == "", do: "", else: "?" <> query))
-      else
-        socket
-      end
-
-    {:halt, socket}
+    if path in ["/sessions", "/needs-you"] and id != previous_id do
+      uri = URI.parse(socket.assigns.panels_uri)
+      query = URI.decode_query(uri.query || "")
+      query = if id, do: Map.put(query, "peek", id), else: Map.delete(query, "peek")
+      query = URI.encode_query(query)
+      push_patch(socket, to: path <> if(query == "", do: "", else: "?" <> query))
+    else
+      socket
+    end
   end
-
-  defp event("panels", _, socket), do: {:halt, socket}
-  defp event(_, _, socket), do: {:cont, socket}
 
   defp select(%{assigns: %{panels: %{id: id}}} = socket, id), do: socket
   defp select(socket, id), do: transition(socket, if(id, do: :peek, else: :back), id)
 
   defp transition(socket, event, id) do
     {state, []} = Foreman.Panels.step(socket.assigns.panels.state, event, %{})
-    id = if state in [:peek_open, :keys_over_peek], do: id || socket.assigns.panels.id
-    assign(socket, :panels, %{state: state, id: id})
+    id = if state in @peek_states, do: id || socket.assigns.panels.id
+    assign(socket, :panels, %{socket.assigns.panels | state: state, id: id})
   end
 
   attr :socket, :any, required: true
   attr :panels, :map, required: true
 
   def panel(assigns) do
-    assigns = assign(assigns, state: assigns.panels.state, peek_id: assigns.panels.id)
+    assigns =
+      assign(assigns,
+        state: assigns.panels.state,
+        peek_id: assigns.panels.id,
+        path: Map.get(assigns.panels, :path),
+        peek?: assigns.panels.state in @peek_states,
+        picker?: assigns.panels.state in @picker_states
+      )
 
     ~H"""
     <div
@@ -72,17 +95,17 @@ defmodule ForemanWeb.Panels do
       data-key-machine={Jason.encode!(Foreman.Keys.browser_table())}
     >
       <div
-        :if={@state in [:peek_open, :keys_over_peek]}
+        :if={@peek?}
         id="peek-backdrop"
         class="bb-peek-backdrop"
         phx-click={JS.dispatch("foreman:panels", detail: %{event: "outside"})}
       >
       </div>
       <section
-        :if={@state in [:peek_open, :keys_over_peek]}
+        :if={@peek?}
         id="peek-panel"
         role="dialog"
-        inert={@state == :keys_over_peek}
+        inert={@state != :peek_open}
         aria-modal={to_string(@state == :peek_open)}
         aria-labelledby="peek-heading"
         tabindex="-1"
@@ -92,6 +115,23 @@ defmodule ForemanWeb.Panels do
           id: "peek-session-#{@peek_id}",
           session: %{"id" => @peek_id}
         )}
+      </section>
+      <div
+        :if={@picker?}
+        id="picker-backdrop"
+        class="bb-keys-backdrop"
+        phx-click={JS.dispatch("foreman:panels", detail: %{event: "outside"})}
+      />
+      <section
+        :if={@picker?}
+        id="picker-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="picker-heading"
+        tabindex="-1"
+        class="bb-picker-panel"
+      >
+        {live_render(@socket, ForemanWeb.PickerLive, id: "picker", session: %{"path" => @path})}
       </section>
       <div
         :if={@state in [:keys_open, :keys_over_peek]}
@@ -126,6 +166,7 @@ defmodule ForemanWeb.Panels do
               :for={binding <- Foreman.Keys.bindings()}
               data-key={binding.key}
               data-prefix={binding.prefix || ""}
+              data-mod={binding.mod || ""}
             >
               <th scope="row" class="text-left font-mono font-medium py-1.5 pr-6 whitespace-nowrap">
                 {binding.label}

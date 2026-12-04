@@ -27,11 +27,12 @@ defmodule ForemanWeb.Keys do
   defp event("board-key", _, socket), do: {:halt, socket}
   defp event(_, _, socket), do: {:cont, socket}
 
-  defp open(socket, href) do
+  @doc "Goes to a page, a session or a card; a card on Needs you opens in place."
+  def open(socket, href, opts \\ []) do
     if URI.parse(socket.assigns.panels_uri).path == "/needs-you" and
          String.starts_with?(href, "/needs-you?") do
       %{"card" => id} = URI.decode_query(URI.parse(href).query)
-      ForemanWeb.NeedsYouLive.open_from_drawer(socket, id)
+      ForemanWeb.NeedsYouLive.open_from_drawer(socket, id, opts)
     else
       push_navigate(socket, to: href)
     end

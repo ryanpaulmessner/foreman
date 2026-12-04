@@ -13,7 +13,7 @@ defmodule Foreman.SessionTargets do
 
     format =
       "\#{pane_id}\t\#{window_id}\t\#{session_name}\t\#{window_name}\t\#{pane_active}\t\#{@build}\t\#{@foreman-session}" <>
-        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}\t\#{pane_pid}"
+        "\t\#{window_activity}\t\#{window_panes}\t\#{history_size}\t\#{cursor_x},\#{cursor_y}\t\#{pane_title}\t\#{pane_current_command}\t\#{pane_pid}\t\#{start_time}"
 
     case runner.("tmux", ["-N", "-L", socket, "list-panes", "-a", "-F", format],
            stderr_to_stdout: true
@@ -24,7 +24,7 @@ defmodule Foreman.SessionTargets do
               [pane, window, session, name, active, build, tag | activity] <- [
                 String.split(line, "\t")
               ],
-              length(activity) in [0, 4, 6, 7],
+              length(activity) in [0, 4, 6, 7, 8],
               do:
                 Map.merge(
                   %{
@@ -54,6 +54,15 @@ defmodule Foreman.SessionTargets do
     ErlangError -> {:error, :tmux_unavailable}
   end
 
+  # The last field is the server's start time (the same on every line of a listing).
+  defp activity([activity, panes, history, cursor, title, command, pid, started]),
+    do:
+      Map.put(
+        activity([activity, panes, history, cursor, title, command, pid]),
+        :server_started,
+        start_time(started)
+      )
+
   defp activity([activity, panes, history, cursor, title, command, pid]),
     do: Map.put(activity([activity, panes, history, cursor, title, command]), :pid, pid)
 
@@ -71,6 +80,17 @@ defmodule Foreman.SessionTargets do
     do: %{activity: activity, panes: panes, history: history, cursor: cursor}
 
   defp activity([]), do: %{}
+
+  @doc "A tmux `start_time` field as a time, or nil when it is not a whole number."
+  def start_time(text) do
+    case Integer.parse(text) do
+      {seconds, ""} when seconds > 0 -> DateTime.from_unix!(seconds)
+      _ -> nil
+    end
+  end
+
+  @doc "The server start time of a listing (`list/1` or `Foreman.SessionTmux.list/1`), or nil."
+  def server_started(rows), do: Enum.find_value(rows, &Map.get(&1, :server_started))
 
   def present?(panes, target),
     do: Enum.any?(panes, &(target in [&1.pane, &1.window, &1.name, &1.session <> ":" <> &1.name]))

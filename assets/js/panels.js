@@ -8,6 +8,7 @@ export const Panels = {
       const {event, id} = e.detail
       if (!this.table[this.state]?.[event]) return
       if (event === "peek" && location.pathname === `/sessions/${id}`) return
+      this.opener = document.activeElement
       this.state = this.table[this.state][event]
       this.pushEvent("panels", {event, id})
     }
@@ -20,7 +21,7 @@ export const Panels = {
       // Fluxon's sheets own their Esc when above us.
       if (this.sheetOpen()) return
       if (e.key === "Tab") {
-        const items = [...panel.querySelectorAll('a[href], button:not([disabled]), [tabindex="0"]')]
+        const items = [...panel.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]')]
           .filter(el => el.getClientRects().length)
         const first = items[0] || panel, last = items.at(-1) || panel
         if (e.shiftKey && (document.activeElement === panel || document.activeElement === first || !panel.contains(document.activeElement))) {
@@ -32,7 +33,7 @@ export const Panels = {
     }
     this.onFocus = e => {
       const panel = this.topPanel()
-      if (panel && !this.sheetOpen() && !panel.contains(e.target)) panel.focus()
+      if (panel && !this.sheetOpen() && !panel.contains(e.target)) this.focusIn(panel)
     }
     window.addEventListener("foreman:panels", this.onPanel)
     window.addEventListener("keydown", this.onKey, true)
@@ -43,20 +44,27 @@ export const Panels = {
     return [...document.querySelectorAll('[data-part="dialog-wrapper"][data-open="true"]')]
       .some(el => el.getClientRects().length)
   },
-  topPanel() { return this.el.querySelector("#keys-panel") || this.el.querySelector("#peek-panel") },
+  topPanel() {
+    return this.el.querySelector("#keys-panel") || this.el.querySelector("#picker-panel") ||
+      this.el.querySelector("#peek-panel")
+  },
+  focusIn(panel) { (panel.querySelector("[data-panel-focus]") || panel).focus() },
   updated() { this.sync() },
   sync() {
     this.state = this.el.dataset.state
     this.focusStack ||= []
-    const ids = ["peek-panel", "keys-panel"].filter(id => this.el.querySelector(`#${id}`))
+    const ids = ["peek-panel", "picker-panel", "keys-panel"].filter(id => this.el.querySelector(`#${id}`))
     while (this.focusStack.length && !ids.includes(this.focusStack.at(-1).id)) {
       const {opener} = this.focusStack.pop()
       if (opener?.isConnected) opener.focus()
     }
     for (const id of ids) {
       if (this.focusStack.some(entry => entry.id === id)) continue
-      this.focusStack.push({id, opener: document.activeElement})
-      this.el.querySelector(`#${id}`).focus()
+      const panel = this.el.querySelector(`#${id}`)
+      // Focus may already be inside the new panel (its box focuses itself on mount).
+      const opener = panel.contains(document.activeElement) ? this.opener : document.activeElement
+      this.focusStack.push({id, opener})
+      if (!panel.contains(document.activeElement)) this.focusIn(panel)
     }
   },
   destroyed() {
