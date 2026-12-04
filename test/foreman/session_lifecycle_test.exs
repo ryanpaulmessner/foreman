@@ -94,16 +94,10 @@ defmodule Foreman.SessionLifecycleTest do
           do: assert(M.step(state, :focus, data(kind)) == {state, [show: :pane]})
     end
 
-    test "idle, waiting.question message stays and types into this pane (Decision 17)" do
-      for state <- [:idle, :waiting_question],
+    test "any live message stays and puts the text in the message queue (safe-send)" do
+      for state <- @live,
           kind <- @kinds,
-          do: assert(M.step(state, :message, data(kind)) == {state, [send: :message]})
-
-      for state <- [:starting, :working, :waiting_permission, :waiting_usage_limit],
-          do:
-            assert(
-              M.step(state, :message, data("build")) == {:error, {:invalid, state, :message}}
-            )
+          do: assert(M.step(state, :message, data(kind)) == {state, [queue: :message]})
     end
 
     test "waiting.usage_limit continue stays and sends continue to this pane" do
@@ -210,12 +204,12 @@ defmodule Foreman.SessionLifecycleTest do
         {:waiting_question, :last_card_closed},
         {:waiting_permission, :prompt_cleared},
         {:waiting_usage_limit, :continue},
-        {:waiting_usage_limit, :output_changed},
-        {:idle, :message},
-        {:waiting_question, :message}
+        {:waiting_usage_limit, :output_changed}
       ]
       |> Kernel.++(for s <- @active, e <- [:asked, :permission_prompt, :usage_limit], do: {s, e})
-      |> Kernel.++(for s <- @live, e <- [:stop, :focus, :pane_gone, :exited], do: {s, e})
+      |> Kernel.++(
+        for s <- @live, e <- [:stop, :focus, :message, :pane_gone, :exited], do: {s, e}
+      )
       |> Kernel.++(
         if kind == "epic_coordinator",
           do: for(s <- @live, e <- [:park, :idle_timeout], do: {s, e}),

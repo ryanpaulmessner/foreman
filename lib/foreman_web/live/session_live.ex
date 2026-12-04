@@ -2,7 +2,8 @@ defmodule ForemanWeb.SessionLive do
   use ForemanWeb, :live_view
   alias Foreman.{AgentSessions, RequestSource, SessionPage}
   alias Foreman.{SessionCaptures, SessionControlPanel, SessionControls, SessionHistory}
-  alias Foreman.{SessionPane, SessionResume, SessionsConnection}
+  alias Foreman.{SessionMessageBox, SessionMessages, SessionPane, SessionResume}
+  alias Foreman.SessionsConnection
   alias ForemanWeb.{AnsiHtml, PaneReader, SessionState}
   alias Fluxon.Components.Button
   import ForemanWeb.TicketDetail, only: [timestamp: 1]
@@ -22,6 +23,7 @@ defmodule ForemanWeb.SessionLive do
      |> assign(saved: nil, tmux: SessionsConnection.__fsm__(:initial), tmux_at: nil)
      |> assign(panel: SessionControlPanel.__fsm__(:initial), result: nil, panel_key: nil)
      |> assign(message_form: message_form(), sent: 0)
+     |> assign(message: nil, message_timer: nil, message_box: SessionMessageBox.__fsm__(:initial))
      |> stream_configure(:rounds, dom_id: &"session-round-#{&1.id}")}
   end
 
@@ -38,6 +40,10 @@ defmodule ForemanWeb.SessionLive do
   def handle_info(:check_tmux, socket), do: {:noreply, socket |> check_tmux() |> refresh()}
 
   def handle_info(:pane_tick, socket), do: {:noreply, PaneReader.tick(socket)}
+
+  # "Sent <time> ago." shows for 10 s; this timer re-renders when it ends.
+  def handle_info(:message_line, socket),
+    do: {:noreply, socket |> assign(:message_timer, nil) |> refresh()}
 
   def handle_info({:seen_dwell, token}, socket),
     do: {:noreply, ForemanWeb.SessionSeen.elapsed(socket, token)}
@@ -96,22 +102,62 @@ defmodule ForemanWeb.SessionLive do
          %{}
        )}
 
+  # Send message (safe-send): the text goes to the message queue; the line under the box
+  # shows what happened to it. The box is off while it waits.
   def handle_event("send-message", %{"message" => %{"text" => text}}, socket) do
-    case Foreman.ChatPrompt.typed(text) do
-      {:ok, _} ->
-        socket = run_control(socket, :message, %{"text" => text})
+    row = socket.assigns.row
 
-        if socket.assigns.result && elem(socket.assigns.result, 0) == :success,
-          # A new input element: the browser keeps typed text in an input LiveView did not change.
-          do:
+    case row && Foreman.ChatPrompt.typed(text) do
+      {:ok, _} ->
+        case queue_message(socket.assigns.message_box, row, text) do
+          :ok ->
+            # A new input element: the browser keeps typed text in an input LiveView did not change.
             {:noreply,
-             socket |> assign(:message_form, message_form()) |> update(:sent, &(&1 + 1))},
-          else: {:noreply, assign(socket, :message_form, message_form(text))}
+             socket
+             |> panel(:changed)
+             |> assign(:message_form, message_form())
+             |> update(:sent, &(&1 + 1))
+             |> refresh()}
+
+          outcome ->
+            {:noreply,
+             socket
+             |> refresh()
+             |> show_result(result_line(:message, outcome, row))
+             |> assign(:message_form, message_form(text))}
+        end
+
+      nil ->
+        {:noreply, socket}
 
       _ ->
         {:noreply, assign(socket, :message_form, message_form(text, "Enter a message."))}
     end
   end
+
+  # The message line's controls: Cancel puts the text back in the box; Focus terminal.
+  def handle_event("message-line", %{"action" => "cancel-question", "note" => note}, socket) do
+    cancelled =
+      with %{} = row <- socket.assigns.row,
+           {:empty, [restore: :text]} <-
+             SessionMessageBox.step(socket.assigns.message_box, :cancel, %{}),
+           do: SessionMessages.cancel(row.id, note)
+
+    case cancelled do
+      {:ok, text} ->
+        {:noreply,
+         socket
+         |> assign(:message_form, message_form(text))
+         |> update(:sent, &(&1 + 1))
+         |> refresh()}
+
+      _ ->
+        {:noreply, refresh(socket)}
+    end
+  end
+
+  def handle_event("message-line", %{"action" => "go-session"}, socket),
+    do: {:noreply, run_control(socket, :focus, %{})}
 
   def handle_event("toggle-round", %{"round" => round}, socket) do
     case Integer.parse(round) do
@@ -214,6 +260,7 @@ defmodule ForemanWeb.SessionLive do
       # The latest note about this dead session saved for a busy coordinator (fm-9mm.23).
       note: if(dead?, do: List.first(Foreman.QueuedNotes.for_subject(row.id))),
       repos: Foreman.RuntimeState.repos(),
+      message: row && SessionMessages.latest(row.id),
       saved: if(row && row.ended_at && tab == :output, do: SessionCaptures.get(row.id))
     )
     |> assign_controls(
@@ -222,6 +269,28 @@ defmodule ForemanWeb.SessionLive do
     |> stream(:rounds, rounds, reset: true)
     |> view_pane()
     |> changed()
+    |> message_timer()
+  end
+
+  # The Send message box follows the newest stored message (Foreman.SessionMessageBox).
+  defp message_timer(%{assigns: %{message: message, message_timer: timer}} = socket) do
+    if timer, do: Process.cancel_timer(timer)
+    now = DateTime.utc_now()
+
+    {box, effects} =
+      SessionMessageBox.step(
+        socket.assigns.message_box,
+        {:observed, SessionMessageBox.observation(message, now)},
+        %{}
+      )
+
+    timer =
+      if socket.assigns.connected and {:timer, :sent} in effects do
+        left = SessionMessageBox.sent_ms() - DateTime.diff(now, message.entered_at, :millisecond)
+        Process.send_after(self(), :message_line, max(left, 0) + 50)
+      end
+
+    assign(socket, message_timer: timer, message_box: box)
   end
 
   # Decision 10: the panel's one filled button, the other controls that work now, then
@@ -321,6 +390,13 @@ defmodule ForemanWeb.SessionLive do
 
   defp tmux_opts, do: Application.get_env(:foreman, :session_controls_tmux, [])
 
+  defp queue_message(box, row, text) do
+    case SessionMessageBox.step(box, :send, %{}) do
+      {_, [queue: :message]} -> SessionControls.run(row, :message, %{"text" => text}, tmux_opts())
+      {:error, _} -> {:error, :message_waiting}
+    end
+  end
+
   defp message_form(text \\ "", error \\ nil) do
     errors = if error, do: [text: {error, []}], else: []
     to_form(%{"text" => text}, as: :message, errors: errors)
@@ -345,7 +421,6 @@ defmodule ForemanWeb.SessionLive do
     do: {:info, "No terminal is attached. Copy the attach command from Details."}
 
   defp result_line(:continue, :ok, row), do: {:success, ~s(Sent "continue" to #{row.name}.)}
-  defp result_line(:message, :ok, row), do: {:success, "Sent to #{row.name}."}
 
   defp result_line(:park, :ok, row),
     do: {:success, "Parked #{row.name}. Its builds keep running."}
@@ -430,6 +505,7 @@ defmodule ForemanWeb.SessionLive do
   defp failure(:workdir_gone), do: "the workdir was removed"
   defp failure(:still_open), do: "its old pane is still open"
   defp failure(:note_waiting), do: "a relaunch note already waits"
+  defp failure(:message_waiting), do: "a message already waits"
   defp failure(:no_coordinator), do: "no coordinator is recorded for it"
   defp failure(:pi_unavailable), do: "Pi is not on the board's PATH"
   defp failure(:claude_unavailable), do: "Claude is not on the board's PATH"
@@ -1003,7 +1079,8 @@ defmodule ForemanWeb.SessionLive do
                 id={"session-message-text-#{@sent}"}
                 label={"Message to #{@row.name}"}
                 autocomplete="off"
-                class="w-full rounded-md border border-base bg-base px-3 py-2 text-sm focus:outline-primary"
+                disabled={@message_box == :waiting}
+                class="w-full rounded-md border border-base bg-base px-3 py-2 text-sm focus:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
             <Button.button
@@ -1011,11 +1088,28 @@ defmodule ForemanWeb.SessionLive do
               type="submit"
               size="sm"
               variant="outline"
+              disabled={@message_box == :waiting}
               phx-disable-with="Sending…"
             >
               <.icon name="hero-paper-airplane" class="size-4" /> Send
             </Button.button>
           </.form>
+          <%= case @message_box do %>
+            <% :sent -> %>
+              <ForemanWeb.StatusLine.status_line id="session-message-sent" kind={:success}>
+                Sent <.timestamp at={@message.entered_at} />.
+              </ForemanWeb.StatusLine.status_line>
+            <% box when box in [:waiting, :result] -> %>
+              <ForemanWeb.CardQuestionLine.line
+                note={@message}
+                base="session-message"
+                key={to_string(@message.id)}
+                event="message-line"
+                subject={:message}
+                copy={Foreman.QueuedNotes.question_text(@message)}
+              />
+            <% :empty -> %>
+          <% end %>
           <p
             :if={@unavailable != ""}
             id="session-unavailable"

@@ -27,7 +27,7 @@ defmodule Foreman.SessionControlsTest do
       assert on?(c, :focus) and on?(c, :stop)
       assert off(c, :answer) == "No card is open."
       assert off(c, :continue) == "Only after a usage limit."
-      assert off(c, :message) == "The agent is working. A message now interrupts it."
+      assert on?(c, :message)
     end
 
     test "an idle epic coordinator can take a message and park" do
@@ -52,16 +52,14 @@ defmodule Foreman.SessionControlsTest do
       assert off(c, :continue) == "Only after a usage limit."
     end
 
-    test "a usage limit: Continue, not Send message" do
+    test "a usage limit: Continue, and Send message waits in the queue" do
       c = SessionControls.controls(in_state(%{}, [:usage_limit]), cards: 1)
-      assert on?(c, :continue)
-      assert off(c, :message) == "Use Continue at a usage limit."
+      assert on?(c, :continue) and on?(c, :message)
     end
 
-    test "a permission prompt: no message" do
+    test "a permission prompt: Send message is on; the queue types nothing into the dialog" do
       c = SessionControls.controls(in_state(%{}, [:permission_prompt]))
-      assert off(c, :message) == "Answer the permission prompt in the terminal first."
-      assert on?(c, :focus)
+      assert on?(c, :message) and on?(c, :focus)
     end
 
     test "a dead session offers no live control (R3)" do
@@ -366,7 +364,7 @@ defmodule Foreman.SessionControlsTest do
       refute File.exists?(Path.join(ctx.dir, "coord.txt"))
     end
 
-    test "Send message types the line into the session's own pane", ctx do
+    test "Send message queues the line; the queue types it into the session's own pane", ctx do
       assert SessionControls.run(
                ctx.coordinator,
                :message,
@@ -374,6 +372,9 @@ defmodule Foreman.SessionControlsTest do
                opts()
              ) == :ok
 
+      refute File.exists?(Path.join(ctx.dir, "coord.txt"))
+      assert %{state: "waiting"} = Foreman.SessionMessages.latest(ctx.coordinator.id)
+      Foreman.QueuedNotes.run(opts())
       {_, 0} = ctx.tmux.(["wait-for", "coord-#{ctx.socket}"])
       assert File.read!(Path.join(ctx.dir, "coord.txt")) == "Check the build"
       refute File.exists?(Path.join(ctx.dir, "build.txt"))

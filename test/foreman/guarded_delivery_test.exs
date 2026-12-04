@@ -241,6 +241,24 @@ defmodule Foreman.GuardedDeliveryTest do
     end
   end
 
+  test "Send message to a session that waits on a question with options: no key until the box is empty" do
+    row = idle_session()
+    {:ok, row, _} = Foreman.AgentSessions.fire(row, :asked)
+    dialog = File.read!("test/fixtures/prompt_boxes/pi-question.txt")
+    {:ok, note} = Foreman.SessionMessages.send(row, "hello")
+
+    opts = script([dialog, box(""), box(""), box("hello")])
+    Foreman.QueuedNotes.run(opts)
+    refute_receive {:keys, _}
+    assert Foreman.QueuedNotes.get(note.id).state == "waiting"
+
+    Foreman.QueuedNotes.run(opts)
+    assert_receive {:keys, args}
+    assert List.last(args) == "hello"
+    assert_receive {:keys, [_, _, _, "send-keys", "-t", "%1", "Enter"]}
+    assert Foreman.QueuedNotes.get(note.id).state == "entered"
+  end
+
   defp idle_session do
     row =
       agent_session(name: "coordinator", kind: "epic_coordinator", pane_id: "%1", harness: "pi")
