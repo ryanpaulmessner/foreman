@@ -32,9 +32,12 @@ defmodule Foreman.Picker do
 
   def status_label(status), do: Enum.find_value(@statuses, &(&1.status == status && &1.label))
 
-  @doc "A session's status group from its shared state label (`ForemanWeb.SessionState`)."
+  @doc """
+  A session's status group from its shared state label (`ForemanWeb.SessionState`). A Done
+  session is in the Idle group until the Done group exists.
+  """
   def status("Waiting on you"), do: :waiting
-  def status(label) when label in ["Idle", "In review"], do: :idle
+  def status(label) when label in ["Idle", "In review", "Done"], do: :idle
   def status(_), do: :working
 
   @doc "Sessions by status group and name, then cards and pages in their given order."

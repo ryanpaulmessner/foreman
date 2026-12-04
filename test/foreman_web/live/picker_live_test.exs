@@ -124,6 +124,7 @@ defmodule ForemanWeb.PickerLiveTest do
     assert first == "picker-session-#{s.docs.id}"
     assert selected(picker) == [first]
     assert has_element?(picker, "##{first} mark", "doc")
+
     refute has_element?(picker, "#picker-group-waiting")
 
     type(picker, "feat/rel")
@@ -369,6 +370,57 @@ defmodule ForemanWeb.PickerLiveTest do
     send(picker.pid, {:notification, :foreman_events, %{"kind" => "requests_changed"}})
     assert has_element?(picker, "#picker-card-#{new.id}")
     assert selected(picker) == ["picker-session-#{s.docs.id}"]
+  end
+
+  defp done(name) do
+    row = agent_session(name: name) |> state([:output_changed, :quiet])
+    {:ok, row} = AgentSessions.mark_not_seen(row.id)
+    row
+  end
+
+  test "a Done session is in the Idle group with its Done badge, and the i chip keeps it", %{
+    conn: conn
+  } do
+    s = board()
+    finished = done("finished-build")
+    {_view, picker} = open_picker(conn, "/answers")
+    row = "#picker-group-idle #picker-session-#{finished.id}"
+    assert has_element?(picker, row <> " [id$='-state-label']", "Done")
+    render_hook(picker, "chip", %{key: "i"})
+
+    assert rows(picker) ==
+             Enum.map([finished, s.review], &"picker-session-#{&1.id}")
+  end
+
+  for {how, act} <- [shift_enter: :peek, peek_button: :button] do
+    test "#{how} opens a peek that marks a Done session seen after 2 s", %{conn: conn} do
+      finished = done("finished-build")
+      {view, picker} = open_picker(conn, "/sessions")
+      type(picker, "finished")
+
+      case unquote(act) do
+        :peek -> render_hook(picker, "peek", %{})
+        :button -> picker |> element("#picker-peek-#{finished.id}") |> render_click()
+      end
+
+      assert_patch(view, "/sessions?peek=#{finished.id}")
+      peek = find_live_child(view, "peek-session-#{finished.id}")
+      started = System.monotonic_time(:millisecond)
+      render_hook(peek, "peek-visibility", %{visible: true, focused: true})
+      await_seen(finished.id, started + 3_000)
+      assert System.monotonic_time(:millisecond) - started >= 2_000
+    end
+  end
+
+  defp await_seen(id, deadline) do
+    if AgentSessions.get(id).seen_at == nil do
+      assert System.monotonic_time(:millisecond) < deadline
+
+      receive do
+      after
+        25 -> await_seen(id, deadline)
+      end
+    end
   end
 
   test "the picker opens from every page", %{conn: conn} do

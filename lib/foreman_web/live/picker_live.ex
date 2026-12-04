@@ -388,9 +388,7 @@ defmodule ForemanWeb.PickerLive do
 
   defp marked(assigns) do
     ~H"""
-    <%= for {part, mark?} <- @parts do %>
-      <mark :if={mark?}>{part}</mark><span :if={!mark?}>{part}</span>
-    <% end %>
+    <span phx-no-format><%= for {part, mark?} <- @parts do %><mark :if={mark?}>{part}</mark><span :if={!mark?}>{part}</span><% end %></span>
     """
   end
 end

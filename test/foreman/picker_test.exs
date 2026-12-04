@@ -118,6 +118,8 @@ defmodule Foreman.PickerTest do
     assert Picker.status("Working") == :working
     assert Picker.status("Idle") == :idle
     assert Picker.status("In review") == :idle
+    # Until the Done group exists, a Done session is in the Idle group.
+    assert Picker.status("Done") == :idle
   end
 
   test "segments split a text into marked and plain runs" do
