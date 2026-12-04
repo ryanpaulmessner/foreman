@@ -27,17 +27,46 @@ defmodule ForemanWeb.CardQuestionsTest do
     |> render_submit(%{"action" => "ask"})
   end
 
+  test "Ask on a busy session shows a durable waiting line and Cancel", %{conn: conn, request: r} do
+    register(r)
+
+    Foreman.RequestSource.row(Requests.get(r.id))
+    |> Ecto.Changeset.change(state: "working")
+    |> Foreman.Repo.update!()
+
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "Why this option?")
+
+    assert has_element?(
+             view,
+             "#card-question-waiting-#{r.id}",
+             "Waiting to send: build is working."
+           )
+
+    assert has_element?(view, "#card-question-cancel-#{r.id}", "Cancel")
+    assert has_element?(view, "#card-ask-#{r.id}[disabled]")
+    {:ok, reloaded, _} = live(conn, "/needs-you")
+    assert has_element?(reloaded, "#card-question-waiting-#{r.id}")
+  end
+
+  test "Cancel restores the question text and cancels the queued message", %{
+    conn: conn,
+    request: r
+  } do
+    register(r)
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "Why this option?")
+    view |> element("#card-question-cancel-#{r.id}") |> render_click()
+    assert has_element?(view, "#card-text-#{r.id}", "Why this option?")
+    refute has_element?(view, "#card-question-waiting-#{r.id}")
+    assert Foreman.QueuedNotes.question_for_request(r.id).state == "cancelled"
+  end
+
   test "Ask sends the text as a question and keeps the request pending", %{
     conn: conn,
     request: r
   } do
     register(r)
-
-    expect(Foreman.SessionTmux, :reply_source, fn source, text, [] ->
-      assert source.target == "%42"
-      assert text == "[card question #{r.id}] Why this option?"
-      :ok
-    end)
 
     {:ok, view, _} = live(conn, "/needs-you")
 
@@ -48,9 +77,24 @@ defmodule ForemanWeb.CardQuestionsTest do
 
     ask(view, r, "Why this option?")
 
+    Foreman.RequestSource.row(Requests.get(r.id))
+    |> Ecto.Changeset.change(state: "idle")
+    |> Foreman.Repo.update!()
+
+    Foreman.QueuedNotes.run(
+      ready: fn _, _ -> :ok end,
+      claim_lock: fn _, fun, _ -> fun.() end,
+      type: fn source, text, _ ->
+        assert source.target == "%42"
+        assert text == "[card question #{r.id}] Why this option?"
+        :entered
+      end
+    )
+
+    send(view.pid, :reconcile)
+
     assert has_element?(view, "#request-#{r.id} [data-card-message]", "Why this option?")
     assert Requests.get(r.id).state == "pending"
-    # A sent question clears the text box (CardAsk: sent).
     assert has_element?(view, "#card-text-#{r.id}")
     refute has_element?(view, "#card-text-#{r.id}", "Why this option?")
     refute has_element?(view, "#card-question-copy-#{r.id}")
@@ -61,58 +105,130 @@ defmodule ForemanWeb.CardQuestionsTest do
     request: r
   } do
     register(r)
-    expect(Foreman.SessionTmux, :reply_source, fn _, _, _ -> {:error, :window_gone} end)
     {:ok, view, _} = live(conn, "/needs-you")
     ask(view, r, "Why?")
-    assert has_element?(view, "#card-question-unavailable-#{r.id}", "window is closed")
-    assert has_element?(view, "#card-text-#{r.id}", "Why?")
+    Foreman.RequestSource.row(Requests.get(r.id)) |> Foreman.AgentSessions.end_session()
+    Foreman.QueuedNotes.run()
+    send(view.pid, :reconcile)
+    assert has_element?(view, "#card-question-result-#{r.id}", "The session that asked has ended")
 
     assert has_element?(
              view,
              ~s(#card-question-copy-#{r.id} input[value="[card question #{r.id}] Why?"])
            )
 
-    assert has_element?(view, "#card-question-unavailable-#{r.id}.bb-status-error")
-    assert has_element?(view, "#card-question-retry-#{r.id}", "Try again")
-    assert has_element?(view, "#card-focus-#{r.id}:not([disabled])")
+    assert has_element?(view, "#card-question-result-#{r.id}.bb-status-error")
+    refute has_element?(view, "#card-question-retry-#{r.id}")
     refute render(view) =~ "tmux select-window"
 
     assert CardMessages.list(r.id) == []
   end
 
-  test "failed questions keep their text and can be retried in page and drawer", %{
+  test "asking again after the target ends shows one copy field for the new text", %{
     conn: conn,
     request: r
   } do
     register(r)
-    stub(Foreman.SessionTmux, :reply_source, fn _, _, _ -> {:error, :prompt_busy} end)
     {:ok, view, _} = live(conn, "/needs-you")
-    render_click(view, "open-request-drawer")
+    ask(view, r, "First?")
+    Foreman.RequestSource.row(Requests.get(r.id)) |> Foreman.AgentSessions.end_session()
+    Foreman.QueuedNotes.run()
+    send(view.pid, :reconcile)
+    ask(view, r, "Second?")
+    assert view |> element("#card-question-copy-#{r.id}") |> render() |> is_binary()
 
-    for entry <- [:page, :drawer] do
-      if entry == :drawer, do: open_from_drawer(view, r.id)
-      prefix = ""
-      ask(view, r, "Why this option?", prefix)
-      assert has_element?(view, "##{prefix}card-text-#{r.id}", "Why this option?")
+    assert has_element?(
+             view,
+             ~s(#card-question-copy-#{r.id} input[value="[card question #{r.id}] Second?"])
+           )
+  end
+
+  test "a second Ask is refused with clear copy and keeps its text", %{conn: conn, request: r} do
+    register(r)
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "First?")
+    render_submit(view, "resolve", %{"id" => r.id, "action" => "ask", "text" => "Second?"})
+
+    assert has_element?(
+             view,
+             "#card-question-unavailable-#{r.id}",
+             "A question is already waiting to send. Cancel it before asking another."
+           )
+
+    assert has_element?(view, "#card-text-#{r.id}", "Second?")
+    assert Foreman.QueuedNotes.question_for_request(r.id).text == "[card question #{r.id}] First?"
+    refute has_element?(view, "#card-question-retry-#{r.id}")
+  end
+
+  for {result, expected, style} <- [
+        {:entered, "Sent. build did not start to work on it.", "bb-status-info"},
+        {:not_entered,
+         "Not sent: build's prompt had other text. The question is in its prompt box without Enter.",
+         "bb-status-error"},
+        {:failed_while_typing,
+         "The question may not have been sent. The board stopped while typing it.",
+         "bb-status-error"}
+      ] do
+    test "queue result #{result} is shown on the card", %{conn: conn, request: r} do
+      register(r)
+      {:ok, view, _} = live(conn, "/needs-you")
+      ask(view, r, "Why?")
+      target = Foreman.RequestSource.row(Requests.get(r.id))
+      target |> Ecto.Changeset.change(state: "idle") |> Foreman.Repo.update!()
+      now = DateTime.utc_now()
+
+      opts = [
+        now: now,
+        ready: fn _, _ -> :ok end,
+        claim_lock: fn _, fun, _ -> fun.() end,
+        type: fn _, _, _ -> unquote(result) end
+      ]
+
+      Foreman.QueuedNotes.run(opts)
+      Foreman.QueuedNotes.run(Keyword.put(opts, :now, DateTime.add(now, 11)))
+      send(view.pid, :reconcile)
 
       assert has_element?(
                view,
-               ~s(##{prefix}card-question-copy-#{r.id} input[value="[card question #{r.id}] Why this option?"])
+               "#card-question-result-#{r.id}.#{unquote(style)}",
+               unquote(expected)
              )
 
-      assert has_element?(view, "##{prefix}card-question-unavailable-#{r.id}", "empty prompt")
-      # Try again sends the same question again; it fails the same way.
-      view |> element("##{prefix}card-question-retry-#{r.id}") |> render_click()
-      send(view.pid, :reconcile)
-      assert has_element?(view, "##{prefix}card-text-#{r.id}", "Why this option?")
-      assert has_element?(view, "##{prefix}card-question-unavailable-#{r.id}", "empty prompt")
+      assert has_element?(view, "#card-question-focus-#{r.id}", "Focus terminal")
+      refute has_element?(view, "#card-question-retry-#{r.id}")
+      {:ok, reloaded, _} = live(conn, "/needs-you")
+      assert has_element?(reloaded, "#card-question-result-#{r.id}", unquote(expected))
     end
+  end
 
-    assert CardMessages.list(r.id) == []
-    stub(Foreman.SessionTmux, :reply_source, fn _, _, _ -> :ok end)
-    view |> element("#card-question-retry-#{r.id}") |> render_click()
-    assert [%{body: "Why this option?"}] = CardMessages.list(r.id)
-    refute has_element?(view, "#card-question-unavailable-#{r.id}")
+  test "snoozing retains the waiting question and Undo restores its Cancel control", %{
+    conn: conn,
+    request: r
+  } do
+    register(r)
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "Why?")
+    view |> element("#snooze-hour-#{r.id}") |> render_click()
+    assert has_element?(view, "#card-result-#{r.id}", "Snoozed until")
+    assert Foreman.QueuedNotes.question_for_request(r.id).state == "waiting"
+    refute has_element?(view, "#card-question-waiting-#{r.id}")
+    view |> element("#snooze-undo-#{r.id}") |> render_click()
+    assert has_element?(view, "#card-question-waiting-#{r.id}")
+    assert has_element?(view, "#card-question-cancel-#{r.id}")
+  end
+
+  test "closed cards keep the cancelled-question line in their thread", %{conn: conn, request: r} do
+    register(r)
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "Why?")
+    Requests.withdraw_from_card(r.id, "Finished")
+    send(view.pid, :reconcile)
+
+    assert has_element?(
+             view,
+             "#recent-requests [data-card-message]",
+             "Not sent: the card was answered first."
+           )
   end
 
   test "closed sessions supersede questioned cards and keep the thread in outcomes", %{

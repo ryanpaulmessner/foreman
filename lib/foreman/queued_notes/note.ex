@@ -18,6 +18,7 @@ defmodule Foreman.QueuedNotes.Note do
     field :entered_at, :utc_datetime_usec
     # The whole message as typed, prefix included.
     field :text, :string
+    field :question_text, :string
     field :reason, :string
     field :claimed_at, :utc_datetime_usec
     field :done_at, :utc_datetime_usec

@@ -134,6 +134,10 @@ defmodule ForemanWeb.NeedsYouLiveTest do
         |> Foreman.Repo.update!()
       end
 
+      target = Foreman.AgentSessionFixtures.agent_session(name: "manual", pane_id: "%42")
+      Foreman.AgentSessionFixtures.asked_by(card, target)
+      target = target |> Ecto.Changeset.change(state: "working") |> Foreman.Repo.update!()
+
       {:ok, view, _} = live(conn, "/needs-you?card=#{card.id}")
       assert has_element?(view, "#request-#{card.id} h2", "manual")
       assert has_element?(view, "#request-#{card.id}", "Permission needed")
@@ -141,6 +145,36 @@ defmodule ForemanWeb.NeedsYouLiveTest do
       assert has_element?(view, "#card-text-#{card.id}")
       assert has_element?(view, "#card-ask-#{card.id}")
       assert has_element?(view, "#card-wrong-question-#{card.id}")
+
+      view
+      |> form("#waiting-#{card.id}", waiting: %{note: "Why this permission?"})
+      |> render_submit(%{"action" => "ask"})
+
+      assert %{kind: "card_question", state: "waiting"} =
+               note = Foreman.QueuedNotes.question_for_request(card.id)
+
+      assert has_element?(view, "#card-question-waiting-#{card.id}")
+      assert Foreman.CardMessages.list(card.id) == []
+      target |> Ecto.Changeset.change(state: "idle") |> Foreman.Repo.update!()
+      owner = self()
+
+      opts = [
+        ready: fn _, _ -> :ok end,
+        claim_lock: fn _, fun, _ -> fun.() end,
+        type: fn _, text, _ ->
+          send(owner, {:typed, text})
+          :entered
+        end
+      ]
+
+      Foreman.QueuedNotes.run(opts)
+      Foreman.QueuedNotes.run(opts)
+      assert_receive {:typed, text}
+      assert text == note.text
+      refute_receive {:typed, _}
+      send(view.pid, :reconcile)
+      assert has_element?(view, "#request-#{card.id} [data-card-message]", "Why this permission?")
+      assert Requests.get(card.id).state == "pending"
     end
   end
 
