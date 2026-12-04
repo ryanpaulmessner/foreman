@@ -1060,7 +1060,7 @@ Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling s
 - `--name` (string): Build or session name.
 - `--parent` (string): Parent session name.
 - `--pi-session` (string): Pi conversation UUID.
-- `--all-coordinators` (boolean): Send a note to all coordinators.
+- `--all-coordinators` (boolean): Queue a note to all coordinators; each waits up to 10 min. Prints targets with state sent, waiting or ended.
 - `--pane` (string): Tmux pane ID.
 - `--reason` (string): Withdrawal or session-wait reason.
 - `--state` (string): Reported session state: working, idle or waiting.

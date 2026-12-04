@@ -170,13 +170,18 @@ defmodule Foreman.QueuedNotes do
     end)
   end
 
-  @doc "One check, at most one attempt per pane. :ready and :type replace external boundaries."
+  @doc """
+  One check, at most one attempt per pane. :ready and :type replace external boundaries.
+  `:ids` limits the check to those messages (a note to all checks its own notes at once).
+  """
   def run(opts \\ []) do
     with :ok <- Foreman.Preview.allow_external_write() do
       opts = Keyword.merge(Application.get_env(:foreman, :session_controls_tmux, []), opts)
 
       notes =
-        Repo.all(from n in Note, where: n.state in @open, order_by: n.id, preload: :coordinator)
+        from(n in Note, where: n.state in @open, order_by: n.id, preload: :coordinator)
+        |> only_ids(opts[:ids])
+        |> Repo.all()
 
       {_, counts} =
         Enum.reduce(notes, {MapSet.new(), %{sent: 0, waiting: 0, failed: 0}}, fn note,
@@ -205,6 +210,9 @@ defmodule Foreman.QueuedNotes do
       counts
     end
   end
+
+  defp only_ids(query, nil), do: query
+  defp only_ids(query, ids), do: where(query, [n], n.id in ^ids)
 
   @doc """
   The queue's check without a claim: records a start, then moves the message on a tick
