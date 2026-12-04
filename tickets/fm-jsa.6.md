@@ -2,7 +2,7 @@
 id: fm-jsa.6
 title: "A note to all coordinators waits 10 minutes and lists results"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.3"]

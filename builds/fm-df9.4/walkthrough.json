@@ -1,0 +1,80 @@
+{
+  "intro": "The board now has a go-to picker. Press / (or Cmd+K or Ctrl+K) on any page: a box opens in the middle of the page with the live sessions (Waiting on you, then Working, then Idle), the pending cards and the pages. Type part of a name to filter; Enter goes there, Shift+Enter opens the session's peek, Esc closes the picker. There is no button for it (your choice on the card), so the recording shows the pages and each step tells you which keys to press in play mode.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "On Sessions, press /",
+      "changed": "The picker opens with the cursor in its box. Sessions come first: Waiting on you, then Working, then Idle; then the cards; then the pages, Settings and Previews too. The first row is selected; Up, Down, Ctrl+N and Ctrl+P move.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "The box says \"Go to a session, a card or a page\". Three status chips sit in the box: Waiting w, Working k, Idle i.",
+      "check": "#session-tree"
+    },
+    {
+      "say": "Type rel, then press Enter",
+      "changed": "Typing filters the list and marks the matched letters. Three letters of a name put that session on top. Enter opens its page; Shift+Enter opens its peek instead. j, n, g and ? typed here are letters.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "release-build on top with rel marked; Enter opens release-build's page.",
+      "check": "#session-tree"
+    },
+    {
+      "say": "Press /, then w and Space, then Backspace",
+      "changed": "With the box empty, w then Space keeps only the sessions that wait on you and turns the Waiting chip on (filled, with a check). k is Working and i is Idle. Backspace in the empty box turns the chip off. The chips can also be clicked. With a chip on and text that matches nothing, a Remove the Waiting filter button shows.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "Only the Waiting on you sessions, then the full list again.",
+      "check": "#session-tree"
+    },
+    {
+      "say": "Open a peek, press /, then Esc twice",
+      "changed": "The picker opens over the peek. The first Esc closes only the picker and the cursor goes back into the peek; the second Esc closes the peek. Enter on a row closes both and goes there.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree",
+        "click button[aria-label='Peek at review-output']",
+        "wait #peek-panel"
+      ],
+      "see": "review-output's peek with its live output; after two Esc presses, the Sessions page.",
+      "check": "#peek-panel"
+    },
+    {
+      "say": "Press /, then i and Space",
+      "changed": "A Done session (the green Done badge from the Done mark work) is a live session. Until the Done group exists it sits in the Idle group with its own badge, and the i chip keeps it. Shift+Enter on it, or its Peek button, opens its peek; after 2 s in the peek the board marks it seen and the badge turns Idle.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree",
+        "click #session-tree button[aria-label='Peek at finished-build']",
+        "wait #peek-panel"
+      ],
+      "see": "In the picker, finished-build in the Idle group with Done; its peek; after 2 s the badge reads Idle.",
+      "check": "#peek-panel"
+    },
+    {
+      "say": "In a text box, type / and press Cmd+K",
+      "changed": "In a text box / types a slash and Cmd+K or Ctrl+K does nothing; only Esc works in a box (spec decision 2). Outside a box, Cmd+K and Ctrl+K open the picker like /.",
+      "do": [
+        "goto /answers",
+        "fill input[type=search] a/b"
+      ],
+      "see": "The search box shows a/b and the picker stays closed.",
+      "check": "input[type=search]"
+    },
+    {
+      "say": "Press ?",
+      "changed": "The Keys list now has /, Cmd+K and Ctrl+K: Open the go-to picker.",
+      "do": [
+        "goto /sessions",
+        "wait #session-tree"
+      ],
+      "see": "The Keys list with the three picker rows above ?.",
+      "check": "#panels-controller"
+    }
+  ]
+}

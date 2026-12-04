@@ -2,7 +2,7 @@
 id: fm-jsa.7
 title: "foreman send for agents"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.3","fm-y8g.4"]
