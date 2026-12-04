@@ -633,7 +633,6 @@ defmodule ForemanWeb.OpenCard do
         />
         {render_slot(@inner_block)}
         <Button.button
-          :if={@request.kind != "session_waiting"}
           id={@prefix <> "card-ask-" <> @id}
           type="submit"
           name="action"
