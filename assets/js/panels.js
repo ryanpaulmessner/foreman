@@ -1,4 +1,5 @@
-// Esc is deliberately separate from future navigation keys: one topmost panel only.
+import {boardKeys} from "./keys"
+
 export const Panels = {
   mounted() {
     this.table = JSON.parse(this.el.dataset.machine)
@@ -7,20 +8,18 @@ export const Panels = {
       const {event, id} = e.detail
       if (!this.table[this.state]?.[event]) return
       if (event === "peek" && location.pathname === `/sessions/${id}`) return
-      if (event === "peek" && this.state === "page_only") this.opener = document.activeElement
       this.state = this.table[this.state][event]
       this.pushEvent("panels", {event, id})
     }
+    this.keys = boardKeys(this)
     this.onKey = e => {
-      const panel = this.el.querySelector("#peek-panel")
+      this.keys.key(e)
+      if (e.defaultPrevented) return
+      const panel = this.topPanel()
       if (!panel) return
       // Fluxon's sheets own their Esc when above us.
       if (this.sheetOpen()) return
-      if (e.key === "Escape") {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        this.onPanel({detail: {event: "escape"}})
-      } else if (e.key === "Tab") {
+      if (e.key === "Tab") {
         const items = [...panel.querySelectorAll('a[href], button:not([disabled]), [tabindex="0"]')]
           .filter(el => el.getClientRects().length)
         const first = items[0] || panel, last = items.at(-1) || panel
@@ -32,7 +31,7 @@ export const Panels = {
       }
     }
     this.onFocus = e => {
-      const panel = this.el.querySelector("#peek-panel")
+      const panel = this.topPanel()
       if (panel && !this.sheetOpen() && !panel.contains(e.target)) panel.focus()
     }
     window.addEventListener("foreman:panels", this.onPanel)
@@ -44,21 +43,24 @@ export const Panels = {
     return [...document.querySelectorAll('[data-part="dialog-wrapper"][data-open="true"]')]
       .some(el => el.getClientRects().length)
   },
+  topPanel() { return this.el.querySelector("#keys-panel") || this.el.querySelector("#peek-panel") },
   updated() { this.sync() },
   sync() {
     this.state = this.el.dataset.state
-    const panel = this.el.querySelector("#peek-panel")
-    if (panel && !this.open) {
-      this.opener ||= document.activeElement
-      this.open = true
-      panel.focus()
-    } else if (!panel && this.open) {
-      this.open = false
-      if (this.opener?.isConnected) this.opener.focus()
-      this.opener = null
+    this.focusStack ||= []
+    const ids = ["peek-panel", "keys-panel"].filter(id => this.el.querySelector(`#${id}`))
+    while (this.focusStack.length && !ids.includes(this.focusStack.at(-1).id)) {
+      const {opener} = this.focusStack.pop()
+      if (opener?.isConnected) opener.focus()
+    }
+    for (const id of ids) {
+      if (this.focusStack.some(entry => entry.id === id)) continue
+      this.focusStack.push({id, opener: document.activeElement})
+      this.el.querySelector(`#${id}`).focus()
     }
   },
   destroyed() {
+    this.keys.destroy()
     window.removeEventListener("foreman:panels", this.onPanel)
     window.removeEventListener("keydown", this.onKey, true)
     document.removeEventListener("focusin", this.onFocus)

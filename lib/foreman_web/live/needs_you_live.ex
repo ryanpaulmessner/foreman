@@ -786,7 +786,12 @@ defmodule ForemanWeb.NeedsYouLive do
             </div>
           </div>
           <div id="pending-requests" phx-update="stream" class="bb-tri max-w-3xl">
-            <div :for={{id, item} <- @streams.pending} id={id} class={"bb-tri-item-#{item.kind}"}>
+            <div
+              :for={{id, item} <- @streams.pending}
+              id={id}
+              class={"bb-tri-item-#{item.kind}"}
+              data-key-row={if item.kind in [:open, :row], do: "/needs-you?card=#{item.id}"}
+            >
               <%= case item.kind do %>
                 <% :open -> %>
                   <.request_card id={"article-" <> item.id} item={item} repos={@card_repos} />
@@ -930,8 +935,6 @@ defmodule ForemanWeb.NeedsYouLive do
           :if={@panel != :closed}
           id="card-panel"
           aria-label={if(@panel == :ticket, do: "Ticket", else: "Document")}
-          phx-window-keydown="close-panel"
-          phx-key="Escape"
           class="bb-sheet space-y-6 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:rounded-xl lg:border lg:border-base lg:bg-base lg:p-6 lg:shadow-sm"
         >
           <%= if @panel == :ticket do %>
