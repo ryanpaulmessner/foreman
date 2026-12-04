@@ -43,10 +43,19 @@ defmodule ForemanWeb.NeedsYouLive do
   end
 
   @doc "Opens a drawer link against fresh pending cards while retaining page input and panels."
-  def open_from_drawer(socket, id) do
+  def open_from_drawer(socket, id, opts \\ []) do
+    path = card_path(socket, id)
+    path = if opts[:close_peek], do: without_peek(path), else: path
+
     socket
     |> load()
-    |> push_patch(to: card_path(socket, id))
+    |> push_patch(to: path)
+  end
+
+  defp without_peek(path) do
+    uri = URI.parse(path)
+    query = uri.query |> Kernel.||("") |> URI.decode_query() |> Map.delete("peek")
+    path(query)
   end
 
   def handle_params(params, uri, socket) do
