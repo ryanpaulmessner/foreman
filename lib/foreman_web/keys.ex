@@ -9,12 +9,29 @@ defmodule ForemanWeb.Keys do
     do: {:halt, push_navigate(socket, to: path)}
 
   defp event("board-key", %{"action" => "next"}, socket) do
-    pending = Foreman.Requests.pending_visible()
+    cards =
+      Foreman.Requests.pending_visible() |> ForemanWeb.NeedsYouLive.grouped() |> Enum.map(& &1.id)
+
+    sessions = ForemanWeb.SessionsLive.page_order()
     uri = URI.parse(socket.assigns.panels_uri)
-    current = URI.decode_query(uri.query || "")["card"]
-    index = Enum.find_index(pending, &(&1.id == current))
-    next = Enum.at(pending, if(index, do: rem(index + 1, max(length(pending), 1)), else: 0))
-    {:halt, if(next, do: open(socket, "/needs-you?card=#{next.id}"), else: socket)}
+    query = URI.decode_query(uri.query || "")
+
+    current =
+      case uri.path do
+        "/needs-you" -> query["card"] && {:card, query["card"]}
+        "/sessions" -> socket.assigns.panels.id && {:session, socket.assigns.panels.id}
+        _ -> nil
+      end
+
+    socket =
+      case Foreman.NextTarget.next(cards, sessions, current) do
+        {:card, id} -> open(socket, "/needs-you?card=#{id}")
+        {:session, id} when uri.path == "/sessions" -> ForemanWeb.Panels.peek(socket, id)
+        {:session, id} -> push_navigate(socket, to: "/sessions?peek=#{id}")
+        nil -> socket
+      end
+
+    {:halt, socket}
   end
 
   defp event("board-key", %{"action" => "open", "href" => href}, socket) do

@@ -378,18 +378,52 @@ defmodule ForemanWeb.PickerLiveTest do
     row
   end
 
-  test "a Done session is in the Idle group with its Done badge, and the i chip keeps it", %{
+  test "Done sessions have their own group between Waiting on you and Working", %{
     conn: conn
   } do
     s = board()
     finished = done("finished-build")
     {_view, picker} = open_picker(conn, "/answers")
-    row = "#picker-group-idle #picker-session-#{finished.id}"
-    assert has_element?(picker, row <> " [id$='-state-label']", "Done")
-    render_hook(picker, "chip", %{key: "i"})
 
-    assert rows(picker) ==
-             Enum.map([finished, s.review], &"picker-session-#{&1.id}")
+    assert rows(picker) |> Enum.take(5) ==
+             Enum.map(
+               [s.build, finished, s.coordinator, s.docs, s.review],
+               &"picker-session-#{&1.id}"
+             )
+
+    assert has_element?(picker, "#picker-group-done", "Done")
+    row = "#picker-group-done #picker-session-#{finished.id}"
+    assert has_element?(picker, row <> " [id$='-state-label']", "Done")
+    refute has_element?(picker, "#picker-group-idle #picker-session-#{finished.id}")
+
+    render_hook(picker, "chip", %{key: "i"})
+    assert rows(picker) == ["picker-session-#{s.review.id}"]
+  end
+
+  test "d then Space shows only Done sessions, with a chip; clearing removes it", %{conn: conn} do
+    board()
+    finished = done("finished-build")
+    {_view, picker} = open_picker(conn, "/answers")
+    assert has_element?(picker, "#picker-keys[data-chips='wdki']")
+    assert has_element?(picker, "#picker-chip-d[aria-pressed='false']", "Done")
+
+    render_hook(picker, "chip", %{key: "d", box: true})
+    assert rows(picker) == ["picker-session-#{finished.id}"]
+    assert has_element?(picker, "#picker-chip-d[aria-pressed='true']", "Done")
+    assert has_element?(picker, "#picker-keys[data-chip='done']")
+
+    render_hook(picker, "clear-chip", %{})
+    refute has_element?(picker, "[aria-pressed='true']")
+    assert length(rows(picker)) == 5 + length(@pages)
+  end
+
+  test "the d chip with no Done session says so", %{conn: conn} do
+    board()
+    {_view, picker} = open_picker(conn, "/answers")
+    picker |> element("#picker-chip-d") |> render_click()
+    assert rows(picker) == []
+    assert has_element?(picker, "#picker-empty", "No session is done.")
+    assert has_element?(picker, "#picker-remove-chip", "Remove the Done filter")
   end
 
   for {how, act} <- [shift_enter: :peek, peek_button: :button] do

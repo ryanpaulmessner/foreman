@@ -26,14 +26,16 @@ defmodule Foreman.PickerTest do
       session(2, "release-docs", :working, ticket: "fm-a.2", branch: "feat/docs"),
       session(3, "release-build", :waiting, coordinator: "foreman"),
       session(4, "foreman", :working, []),
+      session(5, "finished-build", :done, coordinator: "foreman"),
       card(2, "Ship the release notes?"),
       page("Settings")
     ])
   end
 
-  test "the list is Waiting, Working, Idle sessions, then cards, then pages" do
+  test "the list is Waiting, Done, Working, Idle sessions, then cards, then pages" do
     assert keys(items()) == [
              "session:3",
+             "session:5",
              "session:4",
              "session:2",
              "session:1",
@@ -101,6 +103,9 @@ defmodule Foreman.PickerTest do
     assert keys(Picker.filter(items(), "", :waiting)) == ["session:3"]
     assert keys(Picker.filter(items(), "", :working)) == ["session:4", "session:2"]
     assert keys(Picker.filter(items(), "", :idle)) == ["session:1"]
+    assert keys(Picker.filter(items(), "", :done)) == ["session:5"]
+    assert keys(Picker.filter(items(), "fin", :done)) == ["session:5"]
+    assert Picker.filter(items(), "doc", :done) == []
     assert keys(Picker.filter(items(), "doc", :working)) == ["session:2"]
     assert Picker.filter(items(), "doc", :idle) == []
   end
@@ -109,8 +114,10 @@ defmodule Foreman.PickerTest do
     assert Picker.status_for_key("w") == :waiting
     assert Picker.status_for_key("k") == :working
     assert Picker.status_for_key("i") == :idle
-    assert Picker.status_for_key("d") == nil
-    assert Enum.map(Picker.statuses(), & &1.key) == ["w", "k", "i"]
+    assert Picker.status_for_key("d") == :done
+    assert Picker.status_for_key("x") == nil
+    assert Enum.map(Picker.statuses(), & &1.key) == ["w", "d", "k", "i"]
+    assert Picker.status_label(:done) == "Done"
   end
 
   test "a session's state label sets its status group" do
@@ -118,8 +125,7 @@ defmodule Foreman.PickerTest do
     assert Picker.status("Working") == :working
     assert Picker.status("Idle") == :idle
     assert Picker.status("In review") == :idle
-    # Until the Done group exists, a Done session is in the Idle group.
-    assert Picker.status("Done") == :idle
+    assert Picker.status("Done") == :done
   end
 
   test "segments split a text into marked and plain runs" do
