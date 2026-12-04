@@ -229,7 +229,11 @@ defmodule Foreman.AgentSessions do
               state: SessionLifecycle.dump(to),
               state_at: at,
               ended_at: ended_at,
-              end_reason: if(live?, do: nil, else: SessionLifecycle.end_reason(event)),
+              end_reason:
+                if(live?,
+                  do: nil,
+                  else: opts[:end_reason] || SessionLifecycle.end_reason(event)
+                ),
               ended_from: if(live?, do: nil, else: row.state)
             )
             |> Repo.update!()
@@ -977,6 +981,32 @@ defmodule Foreman.AgentSessions do
     end
 
     :ok
+  end
+
+  @doc """
+  A tmux restart (spec decision 2): ends a live row read before the listing with
+  `pane_gone` and the reason `restart`, under the name and row locks. Returns
+  `{:ok, row_before_the_end}`, or `:unchanged` when the row was ended or claimed again
+  since it was read. The capture effect is not run: the pane is gone with its server.
+  Run it inside a transaction (`Foreman.RestartBatches.restart/3`).
+  """
+  def end_in_restart(%AgentSession{} = row, at) do
+    lock(row.name)
+
+    case Repo.one(
+           from s in AgentSession,
+             where: s.id == ^row.id and is_nil(s.ended_at),
+             lock: "FOR UPDATE"
+         ) do
+      %AgentSession{} = current when current.last_seen_at == row.last_seen_at ->
+        case step(current, :pane_gone, at: at, end_reason: "restart") do
+          {:ok, %AgentSession{ended_at: %DateTime{}}, _effects} -> {:ok, current}
+          _ -> :unchanged
+        end
+
+      _ ->
+        :unchanged
+    end
   end
 
   @doc """

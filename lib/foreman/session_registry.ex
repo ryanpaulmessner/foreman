@@ -10,17 +10,16 @@ defmodule Foreman.SessionRegistry do
     end
   end
 
+  @doc """
+  One tick against the external server. `:registry` (from `read/0`) and `:panes` (its
+  listing) let `Foreman.Sessions.reconcile/2` read the rows before the listing it shares
+  with the restart check; without them this reads both itself, in that order.
+  """
   def reconcile(history, opts) do
-    rows =
-      Repo.all(
-        from s in "sessions",
-          where: is_nil(s.ended_at),
-          select: %{id: s.id, window: s.window, last_seen_at: s.last_seen_at}
-      )
+    %{rows: rows, agents: agents} = Keyword.get_lazy(opts, :registry, &read/0)
+    listing = Keyword.get_lazy(opts, :panes, fn -> Foreman.SessionTargets.list(opts) end)
 
-    agents = Foreman.AgentSessions.live_default()
-
-    with {:ok, panes} <- Foreman.SessionTargets.list(opts) do
+    with {:ok, panes} <- listing do
       Foreman.AgentSessions.end_missing(agents, panes)
       history = Foreman.AgentSessions.observe_panes(agents, panes, history, opts)
 
@@ -39,6 +38,19 @@ defmodule Foreman.SessionRegistry do
 
       {:ok, history}
     end
+  end
+
+  @doc "The live rows a tick checks, read before its pane listing: a later claim is never ended."
+  def read do
+    %{
+      rows:
+        Repo.all(
+          from s in "sessions",
+            where: is_nil(s.ended_at),
+            select: %{id: s.id, window: s.window, last_seen_at: s.last_seen_at}
+        ),
+      agents: Foreman.AgentSessions.live_default()
+    }
   end
 
   def valid?(attrs) do

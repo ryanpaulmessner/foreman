@@ -158,6 +158,27 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
+  def handle_event("restart-check", %{"id" => id}, socket) do
+    with %{id: batch_id, rows: rows} <- socket.assigns.restart_batch,
+         %{checked: checked} <- Enum.find(rows, &(&1.session.id == id)),
+         {:ok, _} <- Foreman.RestartBatches.check(batch_id, id, !checked) do
+      {:noreply, refresh(socket)}
+    else
+      _ ->
+        {:noreply,
+         socket |> assign(:result, {:error, "Could not change the check."}) |> refresh()}
+    end
+  end
+
+  def handle_event("restart-dismiss", _, socket) do
+    with %{id: batch_id} <- socket.assigns.restart_batch,
+         {:ok, _} <- Foreman.RestartBatches.dismiss(batch_id) do
+      {:noreply, refresh(socket)}
+    else
+      _ -> {:noreply, refresh(socket)}
+    end
+  end
+
   def handle_event("send-note", %{"note" => %{"text" => text}}, socket) do
     case Foreman.CoordinatorNote.send("claude", "board", text, tmux_opts()) do
       {:ok, %{delivered: delivered, skipped: skipped}} ->
@@ -455,6 +476,7 @@ defmodule ForemanWeb.SessionsLive do
 
     socket
     |> assign(
+      restart_batch: Foreman.RestartBatches.current(),
       grid_rows: grid_rows,
       grid_read_at: Map.take(socket.assigns.grid_read_at, Map.keys(grid_rows)),
       grid_hashes: Map.take(socket.assigns.grid_hashes, Map.keys(grid_rows)),
@@ -565,6 +587,7 @@ defmodule ForemanWeb.SessionsLive do
           phx-disconnected={JS.set_attribute({"inert", ""})}
           phx-connected={JS.remove_attribute("inert")}
         >
+          <ForemanWeb.RestartBanner.banner :if={@restart_batch} batch={@restart_batch} />
           <.form
             :if={@note == :expanded}
             for={@note_form}

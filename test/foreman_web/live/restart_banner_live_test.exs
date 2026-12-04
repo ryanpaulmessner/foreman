@@ -1,0 +1,169 @@
+defmodule ForemanWeb.RestartBannerLiveTest do
+  @moduledoc "The Sessions page restart banner (spec decision 3, the offered states)."
+  use ForemanWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
+  import Foreman.AgentSessionFixtures
+  alias Foreman.{AgentSessions, RestartBatches}
+
+  setup do
+    Application.put_env(:foreman, :session_tree_tmux, runner: fn _, _, _ -> {"", 0} end)
+    on_exit(fn -> Application.delete_env(:foreman, :session_tree_tmux) end)
+    :ok
+  end
+
+  defp claude(name, attrs \\ %{}),
+    do:
+      agent_session(
+        Map.merge(
+          %{
+            name: name,
+            harness: "claude",
+            model: "claude-opus-5-5",
+            conversation_id: "conv-#{name}",
+            project: "foreman",
+            ticket: "fm-#{name}"
+          },
+          attrs
+        )
+      )
+
+  defp restart(rows) do
+    {:ok, batch} = RestartBatches.restart(rows, "default", DateTime.utc_now())
+    batch
+  end
+
+  test "no open batch shows no banner", %{conn: conn} do
+    claude("a")
+    {:ok, view, _} = live(conn, "/sessions")
+    refute has_element?(view, "#restart-banner")
+  end
+
+  test "offered: one row per session with its details, default checks and reasons", %{conn: conn} do
+    main = claude("main", %{kind: "main_coordinator", ticket: nil, project: nil})
+    {:ok, _, _} = AgentSessions.fire(main, :output_changed)
+
+    paid =
+      agent_session(
+        name: "paid",
+        harness: "pi",
+        model: "anthropic/claude-opus-5-5",
+        conversation_id: nil,
+        ticket: "fm-1"
+      )
+
+    none = claude("none", %{conversation_id: nil})
+    batch = restart([main, none, paid])
+
+    # The paid row cannot resume here (no Pi session id): it shows the existing reason.
+    {:ok, view, _} = live(conn, "/sessions")
+
+    assert has_element?(view, "#restart-banner", "3 sessions ended when tmux restarted")
+    assert has_element?(view, "#restart-row-#{main.id}", "main")
+    assert has_element?(view, "#restart-row-#{main.id}", "claude · claude-opus-5-5")
+    assert has_element?(view, "#restart-row-#{main.id}", "Working")
+    assert has_element?(view, "#restart-check-#{main.id}[checked]")
+    assert has_element?(view, "#restart-row-#{paid.id}", "fm-1")
+    refute has_element?(view, "#restart-check-#{none.id}")
+
+    assert has_element?(
+             view,
+             "#restart-row-#{none.id}",
+             "The board has no conversation id for it."
+           )
+
+    assert has_element?(view, "#restart-resume[disabled]", "Resume 1 session")
+    assert batch.state == "offered"
+  end
+
+  describe "with a Pi session file" do
+    setup do
+      dir = Path.join(System.tmp_dir!(), "restart-banner-#{System.unique_integer([:positive])}")
+      worktree = Path.join(dir, "wt")
+      project = "--" <> (worktree |> String.trim_leading("/") |> String.replace("/", "-")) <> "--"
+      File.mkdir_p!(Path.join([dir, "sessions", project]))
+      File.write!(Path.join([dir, "sessions", project, "x_p1.jsonl"]), "")
+      File.mkdir_p!(worktree)
+      Application.put_env(:foreman, :pi_sessions_dir, Path.join(dir, "sessions"))
+
+      on_exit(fn ->
+        Application.delete_env(:foreman, :pi_sessions_dir)
+        File.rm_rf!(dir)
+      end)
+
+      %{worktree: worktree}
+    end
+
+    test "a paid model and an old idle session are not checked and say why; a check is stored",
+         %{conn: conn, worktree: worktree} do
+      paid =
+        agent_session(
+          name: "paid",
+          harness: "pi",
+          model: "anthropic/claude-opus-5-5",
+          conversation_id: "p1",
+          workdir: worktree
+        )
+
+      idle = claude("idle", %{kind: "epic_coordinator"})
+      old = DateTime.add(DateTime.utc_now(), -3 * 86_400)
+      {:ok, _, _} = AgentSessions.fire(idle, :output_changed, at: old)
+      {:ok, idle, _} = AgentSessions.fire(idle, :quiet, at: old)
+      ok = claude("ok")
+      batch = restart([ok, idle, paid])
+
+      {:ok, view, _} = live(conn, "/sessions")
+      refute has_element?(view, "#restart-check-#{paid.id}[checked]")
+      assert has_element?(view, "#restart-row-#{paid.id}", "not checked: paid model")
+      refute has_element?(view, "#restart-check-#{idle.id}[checked]")
+      assert has_element?(view, "#restart-row-#{idle.id}", "not checked: idle for more than 24 h")
+      assert has_element?(view, "#restart-resume[disabled]", "Resume 1 session")
+
+      view |> element("#restart-check-#{paid.id}") |> render_click()
+      assert has_element?(view, "#restart-check-#{paid.id}[checked]")
+      assert has_element?(view, "#restart-row-#{paid.id}", "paid model")
+      assert has_element?(view, "#restart-resume[disabled]", "Resume 2 sessions")
+
+      # A board restart reads the same checks back.
+      {:ok, again, _} = live(conn, "/sessions")
+      assert has_element?(again, "#restart-check-#{paid.id}[checked]")
+      assert Enum.find(RestartBatches.rows(batch), &(&1.session.id == paid.id)).checked
+    end
+  end
+
+  test "nothing can resume: the reasons and Dismiss, no Resume button", %{conn: conn} do
+    a = claude("a", %{conversation_id: nil})
+    b = agent_session(name: "b", harness: "pi", conversation_id: nil)
+    restart([a, b])
+    {:ok, view, _} = live(conn, "/sessions")
+
+    assert has_element?(view, "#restart-banner", "None of them can resume.")
+    assert has_element?(view, "#restart-row-#{b.id}", "No Pi session id was recorded at launch.")
+    refute has_element?(view, "#restart-resume")
+    assert has_element?(view, "#restart-dismiss")
+  end
+
+  test "nothing checked: the button is off and reads Resume 0 sessions", %{conn: conn} do
+    a = claude("a")
+    b = claude("b")
+    batch = restart([a, b])
+    {:ok, _} = RestartBatches.check(batch.id, a.id, false)
+    {:ok, _} = RestartBatches.check(batch.id, b.id, false)
+    {:ok, view, _} = live(conn, "/sessions")
+    assert has_element?(view, "#restart-resume[disabled]", "Resume 0 sessions")
+  end
+
+  test "Resume is off and starts nothing; Dismiss closes the banner", %{conn: conn} do
+    a = claude("a")
+    b = claude("b")
+    restart([a, b])
+    {:ok, view, _} = live(conn, "/sessions")
+
+    assert has_element?(view, "#restart-resume[disabled][title]")
+    view |> element("#restart-dismiss") |> render_click()
+    refute has_element?(view, "#restart-banner")
+
+    view |> element("#show-ended-form") |> render_change(%{"ended" => "true"})
+    assert has_element?(view, "#session-link-#{a.id}")
+    assert AgentSessions.get(a.id).state == "ended"
+  end
+end
