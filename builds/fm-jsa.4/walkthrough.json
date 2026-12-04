@@ -1,0 +1,62 @@
+{
+  "intro": "Ask now saves a question until the session can receive it. The card shows whether it is waiting, sent, or left in the prompt without Enter. You can cancel a waiting question and get its text back. The last card sends to a real Claude session on an isolated scratch terminal.",
+  "seed": ["bash /private/tmp/ask-waits/reset-try-it.sh"],
+  "steps": [
+    {
+      "say": "Open the waiting question",
+      "changed": "A busy session no longer refuses Ask. The question waits in the queue.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000001", "wait #card-question-waiting-a4000000-0000-4000-8000-000000000001"],
+      "see": "Waiting to send: Ask sample 1 is working, with Cancel.",
+      "check": "#card-question-cancel-a4000000-0000-4000-8000-000000000001"
+    },
+    {
+      "say": "Cancel and recover the text",
+      "changed": "Cancel stops the waiting question and returns its text to the box.",
+      "do": ["click #card-question-cancel-a4000000-0000-4000-8000-000000000001", "wait #card-text-a4000000-0000-4000-8000-000000000001:not(:placeholder-shown)"],
+      "see": "The text box contains Why this option? and the waiting line is gone.",
+      "check": "#card-text-a4000000-0000-4000-8000-000000000001:not(:placeholder-shown)"
+    },
+    {
+      "say": "Open a sent question",
+      "changed": "A sent question appears in the card thread.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000002", "wait #card-conversation-a4000000-0000-4000-8000-000000000002 [data-card-message]"],
+      "see": "Ryan's question appears in the thread, without a waiting line.",
+      "check": "#card-conversation-a4000000-0000-4000-8000-000000000002 [data-card-message]"
+    },
+    {
+      "say": "Open a sent question that did not start work",
+      "changed": "Delivery and starting work have separate results.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000003", "wait #card-question-result-a4000000-0000-4000-8000-000000000003"],
+      "see": "Sent. Ask sample 3 did not start to work on it, with Focus terminal.",
+      "check": "#card-question-focus-a4000000-0000-4000-8000-000000000003"
+    },
+    {
+      "say": "Open a question left without Enter",
+      "changed": "The board does not press Enter when the prompt contains other text.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000004", "wait #card-question-result-a4000000-0000-4000-8000-000000000004.bb-status-error"],
+      "see": "The error says the question is in the prompt box without Enter and offers Focus terminal.",
+      "check": "#card-question-focus-a4000000-0000-4000-8000-000000000004"
+    },
+    {
+      "say": "Open a question whose session ended",
+      "changed": "An ended session leaves the unsent question available to copy.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000005", "wait #card-question-copy-a4000000-0000-4000-8000-000000000005"],
+      "see": "The ended-session explanation and the question's copy field.",
+      "check": "#card-question-copy-a4000000-0000-4000-8000-000000000005"
+    },
+    {
+      "say": "Read why a closed card's question was cancelled",
+      "changed": "Closing the card stops a question that has not been typed.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000001", "wait #card-text-a4000000-0000-4000-8000-000000000001", "click details:has(#recent-requests) > summary", "wait #recent-requests [data-card-message]:has-text(\"Not sent: the card was answered first.\")"],
+      "see": "The closed card's thread says Not sent: the card was answered first.",
+      "check": "#recent-requests [data-card-message]:has-text(\"Not sent: the card was answered first.\")"
+    },
+    {
+      "say": "Ask the real idle Claude session",
+      "changed": "This card uses the real queue and an isolated Claude terminal, rather than a stored result fixture.",
+      "do": ["goto /needs-you?card=a4000000-0000-4000-8000-000000000007", "wait #card-text-a4000000-0000-4000-8000-000000000007", "fill #card-text-a4000000-0000-4000-8000-000000000007 Reply with: The scratch question arrived. Do not use tools.", "click #card-ask-a4000000-0000-4000-8000-000000000007", "wait #card-conversation-a4000000-0000-4000-8000-000000000007 [data-card-message]"],
+      "see": "The question appears in the thread after Enter. Claude answers in its scratch terminal. You can ask another question when the session is idle.",
+      "check": "#card-conversation-a4000000-0000-4000-8000-000000000007 [data-card-message]"
+    }
+  ]
+}
