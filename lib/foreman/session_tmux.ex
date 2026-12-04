@@ -704,7 +704,7 @@ defmodule Foreman.SessionTmux do
   @doc "One board-server window listing, reusable throughout a monitor tick."
   def list(opts \\ []) do
     format =
-      ~S(#{session_name}\t#{window_name}\t#{window_id}\t#{@foreman-state}\t#{pane_dead}\t#{@foreman-session}\t#{window_activity}\t#{pane_title}\t#{pane_current_command}\t#{pane_id})
+      ~S(#{session_name}\t#{window_name}\t#{window_id}\t#{@foreman-state}\t#{pane_dead}\t#{@foreman-session}\t#{window_activity}\t#{pane_title}\t#{pane_current_command}\t#{pane_id}\t#{start_time})
 
     format = String.replace(format, "\\t", "\t")
 
@@ -716,7 +716,7 @@ defmodule Foreman.SessionTmux do
               [project, ticket, window, state, dead, identity | activity] <- [
                 String.split(line, "\t")
               ],
-              length(activity) in [0, 1, 4],
+              length(activity) in [0, 1, 4, 5],
               do: %{
                 project: project,
                 ticket: ticket,
@@ -726,6 +726,7 @@ defmodule Foreman.SessionTmux do
                 title: Enum.at(activity, 1, ""),
                 command: Enum.at(activity, 2, ""),
                 pane: Enum.at(activity, 3),
+                server_started: Foreman.SessionTargets.start_time(Enum.at(activity, 4, "")),
                 state:
                   cond do
                     dead == "1" or state == "ended" -> :ended

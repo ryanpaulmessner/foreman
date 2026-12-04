@@ -446,6 +446,7 @@ defmodule Foreman.Sessions do
   def reconcile(history, opts) do
     opts = Keyword.put(opts, :seen_listings, Foreman.SessionSeenObserver.listings(opts))
     Foreman.SessionWaiting.reconcile_external(opts)
+    opts = list_tmux(opts)
 
     {history, external_available?} =
       case Foreman.SessionRegistry.reconcile(history, opts) do
@@ -455,10 +456,17 @@ defmodule Foreman.Sessions do
 
     Foreman.SessionWaiting.reconcile_rule_sessions()
 
-    sessions =
-      Repo.all(from s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
+    sessions = Repo.all(planning_query())
 
-    windows = if sessions == [], do: {:ok, []}, else: SessionTmux.list(opts)
+    # `list_tmux/1` read the board windows when board sessions existed then; a board
+    # session that appeared since still gets a listing.
+    windows =
+      cond do
+        Keyword.has_key?(opts, :windows) -> opts[:windows]
+        sessions == [] -> {:ok, []}
+        true -> SessionTmux.list(opts)
+      end
+
     opts = Keyword.put(opts, :windows, windows)
 
     Enum.reduce(sessions, history, fn s, history ->
@@ -478,6 +486,36 @@ defmodule Foreman.Sessions do
     )
     |> prune_observations()
     |> Foreman.SessionCaptures.save_observations()
+  end
+
+  defp planning_query,
+    do: from(s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
+
+  # The tick's listings, read once: the external panes, and the board windows when a
+  # board session needs them. Rows are read before the listings, so a claim made while
+  # tmux is read is never ended. The restart check (spec decision 2) runs first; the
+  # steps after it skip the rows that it ended.
+  defp list_tmux(opts) do
+    registry = Foreman.SessionRegistry.read()
+    live = Foreman.TmuxRestart.live_rows()
+    panes = Keyword.get_lazy(opts, :panes, fn -> Foreman.SessionTargets.list(opts) end)
+
+    opts =
+      if Keyword.has_key?(opts, :windows) or not Repo.exists?(planning_query()),
+        do: opts,
+        else: Keyword.put(opts, :windows, SessionTmux.list(opts))
+
+    external = Foreman.TmuxRestart.external_socket(opts)
+    planning = Foreman.TmuxRestart.planning_socket(opts)
+
+    listings =
+      if planning != external and Keyword.has_key?(opts, :windows),
+        do: %{external => panes, planning => opts[:windows]},
+        else: %{external => panes}
+
+    ended = Foreman.TmuxRestart.check(listings, live, opts)
+    registry = %{registry | agents: Enum.reject(registry.agents, &MapSet.member?(ended, &1.id))}
+    opts |> Keyword.put(:panes, panes) |> Keyword.put(:registry, registry)
   end
 
   defp prune_observations(history) do
