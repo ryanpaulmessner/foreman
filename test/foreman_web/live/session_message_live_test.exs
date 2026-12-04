@@ -209,21 +209,34 @@ defmodule ForemanWeb.SessionMessageLiveTest do
     assert has_element?(view, "#session-result", "No terminal is attached.")
   end
 
-  test "not entered: the card's line with Focus terminal", %{conn: conn, row: row} do
+  test "not entered: the line, for a message, with Focus terminal", %{conn: conn, row: row} do
     note = note(set_state(row, "idle"), "not_entered")
     view = open(conn, row)
 
     assert has_element?(
              view,
              "#session-message-result-#{note.id}.bb-status-error",
-             "Not sent: epic's prompt had other text. The question is in its prompt box without Enter."
+             "Not sent: epic's prompt had other text. The message is in its prompt box without Enter."
            )
 
     assert has_element?(view, "#session-message-focus-#{note.id}", "Focus terminal")
     assert has_element?(view, "#session-message-send:not([disabled])")
   end
 
-  test "session ended: the card's ended copy with the text in the copy field", %{
+  test "failed while typing: the message line with Focus terminal", %{conn: conn, row: row} do
+    note = note(set_state(row, "idle"), "failed_while_typing")
+    view = open(conn, row)
+
+    assert has_element?(
+             view,
+             "#session-message-result-#{note.id}.bb-status-error",
+             "The message may not have been sent. The board stopped while typing it."
+           )
+
+    assert has_element?(view, "#session-message-focus-#{note.id}", "Focus terminal")
+  end
+
+  test "session ended: the ended line, for a message, with the text in the copy field", %{
     conn: conn,
     row: row
   } do
@@ -238,7 +251,7 @@ defmodule ForemanWeb.SessionMessageLiveTest do
     assert has_element?(
              view,
              "#session-message-result-#{note.id}.bb-status-error",
-             "The session that asked has ended"
+             "The session has ended, so the board cannot send this message. Copy it and paste it in the agent's chat."
            )
 
     assert has_element?(

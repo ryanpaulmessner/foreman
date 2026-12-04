@@ -1105,6 +1105,7 @@ defmodule ForemanWeb.SessionLive do
                 base="session-message"
                 key={to_string(@message.id)}
                 event="message-line"
+                subject={:message}
                 copy={Foreman.QueuedNotes.question_text(@message)}
               />
             <% :empty -> %>
