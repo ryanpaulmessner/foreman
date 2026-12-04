@@ -2,7 +2,7 @@
 id: fm-jsa.5
 title: "Send message on the session page waits and sends"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.3"]

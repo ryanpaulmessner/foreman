@@ -2,7 +2,7 @@
 id: fm-eww.3
 title: "Detect a restart and show the banner"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: ["fm-eww.1"]
