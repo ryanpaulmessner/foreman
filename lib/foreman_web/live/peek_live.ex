@@ -12,6 +12,7 @@ defmodule ForemanWeb.PeekLive do
     {:ok,
      socket
      |> PaneReader.init()
+     |> ForemanWeb.SessionSeen.init()
      |> assign(session_id: id, visible: false, focus_result: nil)
      |> refresh()}
   end
@@ -31,14 +32,22 @@ defmodule ForemanWeb.PeekLive do
 
   def handle_info(:pane_tick, socket), do: {:noreply, PaneReader.tick(socket)}
 
+  def handle_info({:seen_dwell, token}, socket),
+    do: {:noreply, ForemanWeb.SessionSeen.elapsed(socket, token)}
+
   def handle_info({:notification, :foreman_events, _}, socket),
     do: {:noreply, socket |> refresh() |> view_pane()}
 
   def handle_async(:pane_capture, result, socket),
     do: {:noreply, PaneReader.captured(socket, result)}
 
-  def handle_event("peek-visibility", %{"visible" => visible}, socket) when is_boolean(visible),
-    do: {:noreply, socket |> assign(:visible, visible) |> view_pane()}
+  def handle_event("peek-visibility", %{"visible" => visible} = params, socket)
+      when is_boolean(visible),
+      do:
+        {:noreply,
+         socket
+         |> assign(visible: visible, focused: params["focused"] == true)
+         |> view_pane()}
 
   def handle_event("retry-output", _, socket), do: {:noreply, PaneReader.step(socket, :retry)}
 
@@ -66,8 +75,8 @@ defmodule ForemanWeb.PeekLive do
   defp view_pane(socket) do
     row = socket.assigns.row
 
-    PaneReader.step(
-      socket,
+    socket
+    |> PaneReader.step(
       {:view,
        %{
          live: row != nil && is_nil(row.ended_at),
@@ -75,6 +84,7 @@ defmodule ForemanWeb.PeekLive do
          visible: socket.assigns.visible
        }}
     )
+    |> ForemanWeb.SessionSeen.view(connected?(socket))
   end
 
   def terminate(_, socket), do: PaneReader.step(socket, :closed)

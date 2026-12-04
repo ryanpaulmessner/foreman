@@ -27,6 +27,23 @@ defmodule ForemanWeb.KeysLiveTest do
     assert has_element?(view, "#grid-card-#{child.id}[data-key-peek='#{child.id}']")
   end
 
+  test "Done strip cards are key rows with a peek target, in drawn order", %{conn: conn} do
+    rows =
+      for name <- ["alpha", "beta"] do
+        row = agent_session(name: name)
+        {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
+        {:ok, row, _} = Foreman.AgentSessions.fire(row, :quiet)
+        {:ok, row} = Foreman.AgentSessions.mark_not_seen(row.id)
+        row
+      end
+
+    {:ok, view, _} = live(conn, "/sessions")
+    assert key_rows(view, "#done-sessions") == Enum.map(rows, &"/sessions/#{&1.id}")
+
+    for row <- rows,
+        do: assert(has_element?(view, "#done-#{row.id}[data-key-peek='#{row.id}']"))
+  end
+
   test "closing a ticket sheet patch leaves an ephemeral peek open", %{conn: conn} do
     row = agent_session()
     {:ok, view, _} = live(conn, "/?ticket=sample:s-1")

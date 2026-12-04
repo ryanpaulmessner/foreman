@@ -85,9 +85,10 @@ defmodule Foreman.SessionOutputObserverTest do
   end
 
   defp assert_one_listing(calls, captures \\ 1) do
+    assert [["list-clients", "-F", _]] = Enum.filter(calls, &("list-clients" in &1))
     assert [["list-panes", "-a", "-F", _]] = Enum.filter(calls, &("list-panes" in &1))
     assert Enum.count(calls, &("capture-pane" in &1)) == captures
-    assert length(calls) == captures + 1
+    assert length(calls) == captures + 2
   end
 
   test "a quiet pane goes working -> idle after 2 min with one list-panes per tick", c do
