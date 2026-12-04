@@ -585,6 +585,16 @@ foreman withdraw <request-id> --reason <text>
 
 Flag sets: board. Also accepts `--help`.
 
+### send
+
+Send a one-line message to a live session through the board's message queue, and wait for the result. A coordinator may send to its builds and to other coordinators; a build may send to its own coordinator.
+
+```text
+foreman send <session> <text> [--timeout <seconds>] [--wait] [--json]
+```
+
+Flag sets: board. Also accepts `--help`.
+
 ### card-reply
 
 Reply to a question on a card.
@@ -1081,7 +1091,8 @@ Boolean flags also accept `--no-<flag>`. Switch flags accept only the spelling s
 - `--video` (string): Walkthrough video file.
 - `--look-at` (string): What to check in the screenshots.
 - `--scratchpad` (string): Additional permitted image directory.
-- `--timeout` (integer): Wait timeout in seconds (default 300).
+- `--timeout` (integer): Wait timeout in seconds (default 300); for send, how long the message is held (default 60).
+- `--wait` (boolean): With send: after the message is typed, wait until the session is idle or waiting.
 - `--any` (boolean): Wait until any supplied request is final.
 - `--json` (boolean): Print JSON.
 - `--actor` (string): Actor (defaults to FOREMAN_ACTOR, then user).
@@ -1163,4 +1174,20 @@ Exit codes:
   9 wait: unresolved at timeout
   10 unavailable
 Except ask session_waiting, which keeps its existing best-effort exit code.
+
+Exit codes of send:
+  0 sent, started
+  2 usage
+  4 refused (not allowed, unknown or ended session, text or timeout out of range)
+  5 unknown: no answer or no end state in time; the message may have been typed
+  6 not_saved: the board did not get the message; nothing was typed
+  7 token_missing or token_rejected
+  8 too_large
+  10 unavailable: the board stopped answering during --wait
+  11 sent, not started
+  12 not entered: the text is in the prompt box without Enter
+  13 expired, nothing was typed
+  14 session ended, nothing was typed (with --wait: the session ended after the message)
+  15 failed while typing
+  16 cancelled, nothing was typed
 <!-- END GENERATED CLI HELP -->
