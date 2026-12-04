@@ -143,13 +143,14 @@ defmodule ForemanWeb.CardSharedFixesTest do
       refute has_element?(view, "#card-panel-scrim")
     end
 
-    test "Esc closes the document panel", %{conn: conn, request: request} do
+    test "the shared Esc handler closes the document panel", %{conn: conn, request: request} do
       {:ok, view, _} =
         live(conn, "/needs-you?" <> URI.encode_query(%{"doc" => "sample:docs/spec.md"}))
 
       assert has_element?(view, "#card-panel.bb-sheet #panel-document h1", "Spec")
       assert panel_count(view) == 1
-      view |> element("#card-panel") |> render_keydown(%{"key" => "Escape"})
+      refute has_element?(view, "#card-panel[phx-window-keydown]")
+      render_hook(view, "close-panel", %{})
       assert_patch(view, "/needs-you?card=#{request.id}")
       refute has_element?(view, "#card-panel")
     end
