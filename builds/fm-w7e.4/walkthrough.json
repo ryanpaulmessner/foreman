@@ -1,0 +1,75 @@
+{
+  "intro": "Each session's status line now ends with the signal that decided it: seen on screen, screen, reported by the agent, terminal title or activity rule. The Idle badge has a neutral fill. When the board cannot read a pane it keeps the last status and says how old it is. A session waiting at a dialog the board found on screen tells you to answer in the terminal, with one Focus terminal button. The peek panel's header shows the same evidence.",
+  "seed": [],
+  "steps": [
+    {
+      "say": "Open the Sessions tree",
+      "changed": "Every live row's second line ends with its evidence.",
+      "do": [
+        "goto /sessions",
+        "click #__walkthrough_panel button:has-text('Move left')",
+        "wait #tree-state-aceaeebc-fbfe-4471-9f13-67a4076e0b9e-second"
+      ],
+      "see": "Activity: output ... ago · activity rule. Agent report: for ... · reported by the agent. Idle and Working: for ... · screen. Permission: Permission prompt · ... ago · seen on screen.",
+      "check": "#tree-state-c02788d4-efcf-420d-a13b-9f480b713c71-second"
+    },
+    {
+      "say": "Look at the Idle badge",
+      "changed": "Idle now has a neutral fill, so it reads as a badge beside Working.",
+      "do": [],
+      "see": "A grey filled Idle badge on the Idle and Agent report rows.",
+      "check": "#tree-state-01733b49-604c-4aa5-9027-9fc1cf98155f-label.bg-sunken"
+    },
+    {
+      "say": "Peek at the working session",
+      "changed": "The peek header uses the same status line, so it names the evidence too.",
+      "do": [
+        "click #peek-576b9609-d3ee-45db-baec-28635afc8fa0",
+        "wait #peek-state-second"
+      ],
+      "see": "The peek panel opens beside the list: Working · for 1 min · screen, with the screen below.",
+      "check": "#peek-state-second"
+    },
+    {
+      "say": "Open an ended session",
+      "changed": "An ended session has no evidence part.",
+      "do": [
+        "goto /sessions/08e0dc8c-1a80-4789-81cd-18df467d5e20",
+        "click #__walkthrough_panel button:has-text('Move right')",
+        "wait #session-state-second"
+      ],
+      "see": "Ended · ended ... ago · cannot resume, with no signal named.",
+      "check": "#session-state-second"
+    },
+    {
+      "say": "Open the permission session",
+      "changed": "The next-step panel for a dialog found on screen says to answer it in the terminal, and the row no longer offers Answer on the card.",
+      "do": [
+        "goto /sessions/c02788d4-efcf-420d-a13b-9f480b713c71",
+        "wait #session-next-step"
+      ],
+      "see": "It shows a permission dialog. Answer it in the terminal. The board does not type this answer. One filled Focus terminal button; the row below has Park and Stop but no Answer on the card.",
+      "check": "#session-next-step #session-control-focus"
+    },
+    {
+      "say": "Open the question session",
+      "changed": "A question dialog uses its own heading.",
+      "do": [
+        "goto /sessions/75e54678-69ae-4aab-98ef-2a5f40c4bde8",
+        "wait #session-next-step"
+      ],
+      "see": "It asks a question with options, and the same instruction and button.",
+      "check": "#session-next-step #session-control-focus"
+    },
+    {
+      "say": "Open a session whose pane cannot be read",
+      "changed": "The status stays and the line says how old it is.",
+      "do": [
+        "goto /sessions/f9b9c612-5447-45d4-8530-e2481f823b43",
+        "wait .bb-session-stale #session-state-second"
+      ],
+      "see": "Working · Status from ... ago. The board cannot read this pane now.",
+      "check": ".bb-session-stale #session-state-second"
+    }
+  ]
+}
