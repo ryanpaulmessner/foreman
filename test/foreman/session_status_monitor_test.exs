@@ -74,6 +74,31 @@ defmodule Foreman.SessionStatusMonitorTest do
     end
   end
 
+  test "closing a rule question during launch preserves the old finish and reuses the capture" do
+    Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
+    old_finish = DateTime.add(@now, -60)
+    row = session("launch-question", %{project: "sample", ticket: "s-1"})
+
+    row
+    |> Ecto.Changeset.change(finish_phase: "launching", finished_at: old_finish)
+    |> Repo.update!()
+
+    screen = File.read!("test/fixtures/session_status/question.txt")
+    history = tick(%{}, "✳ Example", "1", screen: screen)
+    assert [_] = AgentSessions.open_cards(row.id)
+    assert_tick_calls(calls())
+    history = tick(history, "✳ Example", "2", now: DateTime.add(@now, 3))
+    assert_tick_calls(calls())
+    tick(history, "✳ Example", "2", now: DateTime.add(@now, 6))
+    assert_tick_calls(calls())
+    assert AgentSessions.open_cards(row.id) == []
+
+    assert %{state: "idle", finished_at: ^old_finish, finish_phase: nil} =
+             AgentSessions.get(row.id)
+
+    assert %{output: ^screen} = Foreman.SessionCaptures.get(row.id)
+  end
+
   test "a screen prompt opens one card with its pane, process and rule" do
     Foreman.Overlay.backfill("sample", [%{bead_id: "s-1", status: "open", issue_type: "task"}])
     row = session("manual", %{project: "sample", ticket: "s-1"})
@@ -416,7 +441,8 @@ defmodule Foreman.SessionStatusMonitorTest do
 
     refute_received :session_write
     commands = calls()
-    assert length(commands) == 1_100
+    assert length(commands) == 1_300
+    assert Enum.count(commands, &("list-clients" in &1)) == 200
     assert Enum.count(commands, &("list-panes" in &1)) == 100
     assert Enum.count(commands, &("capture-pane" in &1)) == 1_000
   end
@@ -481,7 +507,8 @@ defmodule Foreman.SessionStatusMonitorTest do
       commands = calls()
       assert Enum.count(commands, &("list-panes" in &1)) == 100
       assert Enum.count(commands, &("capture-pane" in &1)) == 5
-      assert length(commands) == 105
+      assert Enum.count(commands, &("list-clients" in &1)) == 200
+      assert length(commands) == 305
       assert AgentSessions.get(row.id).state == "working"
       assert %{output: "screen 81"} = Foreman.SessionCaptures.get(row.id)
     end
@@ -491,15 +518,15 @@ defmodule Foreman.SessionStatusMonitorTest do
     row = session()
     history = tick(%{}, "⠋ Example", "1", screen: "first")
     assert %{output: "first", captured_at: @now} = Foreman.SessionCaptures.get(row.id)
-    assert length(calls()) == 2
+    assert_tick_calls(calls())
 
     history = tick(history, "⠋ Example", "2", screen: "second", now: DateTime.add(@now, 59))
     assert %{output: "first"} = Foreman.SessionCaptures.get(row.id)
-    assert length(calls()) == 2
+    assert_tick_calls(calls())
 
     tick(history, "⠋ Example", "2", screen: "second", now: DateTime.add(@now, 60))
     assert %{output: "second", reason: "poll"} = Foreman.SessionCaptures.get(row.id)
-    assert length(calls()) == 2
+    assert_tick_calls(calls())
   end
 
   test "ten idle sessions for ten minutes cause no saves after their initial screen" do
@@ -566,7 +593,14 @@ defmodule Foreman.SessionStatusMonitorTest do
     row = session("pi", %{harness: "pi"})
     tick(%{}, "Pi", "1", screen: "pi screen")
     assert %{output: "pi screen"} = Foreman.SessionCaptures.get(row.id)
-    assert length(calls()) == 2
+    assert_tick_calls(calls())
+  end
+
+  defp assert_tick_calls(commands) do
+    assert Enum.count(commands, &("list-clients" in &1)) == 2
+    assert Enum.count(commands, &("list-panes" in &1)) == 1
+    assert Enum.count(commands, &("capture-pane" in &1)) == 1
+    assert length(commands) == 4
   end
 
   test "a missing pane ends the session" do
@@ -707,19 +741,24 @@ defmodule Foreman.SessionStatusMonitorTest do
     row = session()
 
     runner = fn _, args, _ ->
-      if "list-panes" in args do
-        {"%1\t@1\twork\tclaude\t1\t\t\t1\t1\t0\t0,0\t✳ Example\tclaude\n", 0}
-      else
-        AgentSessions.get(row.id)
-        |> Ecto.Changeset.change(
-          report_state: "working",
-          report_seq: 1,
-          report_at: @now,
-          status_signal: "report"
-        )
-        |> Repo.update!()
+      cond do
+        "list-panes" in args ->
+          {"%1\t@1\twork\tclaude\t1\t\t\t1\t1\t0\t0,0\t✳ Example\tclaude\n", 0}
 
-        {File.read!("test/fixtures/session_status/question.txt"), 0}
+        "capture-pane" in args ->
+          AgentSessions.get(row.id)
+          |> Ecto.Changeset.change(
+            report_state: "working",
+            report_seq: 1,
+            report_at: @now,
+            status_signal: "report"
+          )
+          |> Repo.update!()
+
+          {File.read!("test/fixtures/session_status/question.txt"), 0}
+
+        true ->
+          {"", 0}
       end
     end
 
@@ -845,7 +884,8 @@ defmodule Foreman.SessionStatusMonitorTest do
     assert Enum.count(calls, &("list-panes" in &1)) == 2
     assert Enum.count(calls, &("capture-pane" in &1)) == 4
     assert Enum.count(calls, &("display-message" in &1)) == 4
-    assert length(calls) == 12
+    assert Enum.count(calls, &("list-clients" in &1)) == 4
+    assert length(calls) == 16
     assert_receive {:capture_transaction, false}
     assert_receive {:capture_transaction, false}
     refute_received {:capture_transaction, true}

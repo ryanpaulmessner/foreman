@@ -39,6 +39,10 @@ defmodule ForemanWeb.SessionState do
         label("In review", "warning", "soft")
         |> second(parent_line(facts, now) || lasting("for ", facts[:state_at], now))
 
+      state == :idle and unseen_finish?(facts) ->
+        label("Done", "success", "soft", "hero-check-circle")
+        |> second(since("finished ", facts[:finished_at], now))
+
       state in [:starting, :working, :none] ->
         label("Working", "info", "soft") |> second(parent_line(facts, now))
 
@@ -59,8 +63,17 @@ defmodule ForemanWeb.SessionState do
     |> evidence_line(facts, now)
   end
 
+  defp unseen_finish?(%{finished_at: %DateTime{} = finished} = facts) do
+    is_nil(facts[:seen_at]) or DateTime.compare(finished, facts.seen_at) == :gt
+  end
+
+  defp unseen_finish?(_), do: false
+
   defp evidence_line(view, %{pane_unreadable: true, ended_at: nil} = facts, now),
     do: unreadable(view, facts[:last_seen_at] || facts[:state_at], now)
+
+  # sessions-polish decision 3: a Done line is only "finished <time> ago"; no signal part.
+  defp evidence_line(%{label: "Done"} = view, _, _), do: view
 
   defp evidence_line(view, %{status_signal: "rule", state: state} = facts, now)
        when state in ["waiting.permission", "waiting.question"] do

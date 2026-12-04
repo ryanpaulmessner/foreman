@@ -444,12 +444,13 @@ defmodule Foreman.Sessions do
   end
 
   def reconcile(history, opts) do
+    opts = Keyword.put(opts, :seen_listings, Foreman.SessionSeenObserver.listings(opts))
     Foreman.SessionWaiting.reconcile_external(opts)
 
-    history =
+    {history, external_available?} =
       case Foreman.SessionRegistry.reconcile(history, opts) do
-        {:ok, history} -> history
-        _ -> history
+        {:ok, history} -> {history, true}
+        _ -> {history, false}
       end
 
     Foreman.SessionWaiting.reconcile_rule_sessions()
@@ -457,7 +458,8 @@ defmodule Foreman.Sessions do
     sessions =
       Repo.all(from s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
 
-    opts = if sessions == [], do: opts, else: Keyword.put(opts, :windows, SessionTmux.list(opts))
+    windows = if sessions == [], do: {:ok, []}, else: SessionTmux.list(opts)
+    opts = Keyword.put(opts, :windows, windows)
 
     Enum.reduce(sessions, history, fn s, history ->
       {:ok, history} =
@@ -470,6 +472,10 @@ defmodule Foreman.Sessions do
 
       history
     end)
+    |> Foreman.SessionSeenObserver.reconcile(
+      opts,
+      external_available? and match?({:ok, _}, windows)
+    )
     |> prune_observations()
     |> Foreman.SessionCaptures.save_observations()
   end

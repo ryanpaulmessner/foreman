@@ -32,12 +32,17 @@ defmodule ForemanWeb.SessionGrid do
       >
         <span class="sr-only">Open {@item.row.name}</span>
       </.link>
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="bb-grid-head flex items-center gap-2 min-w-0">
         <strong class="font-mono text-xs truncate" title={@item.row.name}>{@item.row.name}</strong>
         <span :if={@item.row.kind != "build"} class="bb-session-kind">
           {if @item.row.kind == "main_coordinator", do: "main", else: "epic"}
         </span>
         <div class="bb-session-actions bb-grid-actions">
+          <ForemanWeb.SessionActions.seen
+            row={@item.row}
+            view={@item.view}
+            prefix={@prefix <> "grid-"}
+          />
           <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
           <ForemanWeb.Panels.button
             id={"#{@prefix}grid-peek-#{@item.id}"}
@@ -147,7 +152,7 @@ defmodule ForemanWeb.SessionGrid do
           Enum.filter(rows, &(&1.row.kind == "build" and &1.row.parent_id == coordinator.id))
 
         [
-          header(coordinator.id, coordinator.row.name),
+          header(coordinator.id, coordinator.row.name, coordinator),
           coordinator | Enum.sort_by(children, &order/1)
         ]
       end)
@@ -162,7 +167,17 @@ defmodule ForemanWeb.SessionGrid do
       )
   end
 
-  defp header(id, name), do: %{id: "group-" <> id, group: true, name: name}
+  defp header(id, name, coordinator \\ %{}) do
+    %{
+      id: "group-" <> id,
+      group: true,
+      name: name,
+      coordinator_id: Map.get(coordinator, :id),
+      collapsed: Map.get(coordinator, :collapsed, false),
+      build_counts: Map.get(coordinator, :build_counts),
+      hidden: Map.get(coordinator, :hidden, false)
+    }
+  end
 
   defp order(item) do
     rank =
@@ -170,9 +185,9 @@ defmodule ForemanWeb.SessionGrid do
         do: 5,
         else:
           Enum.find_index(
-            ["Waiting on you", "Working", "In review", "Idle"],
+            ["Waiting on you", "Done", "Working", "In review", "Idle"],
             &(&1 == item.view.label)
-          ) || 4
+          ) || 5
 
     {rank, item.row.name, item.id}
   end
