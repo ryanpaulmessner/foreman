@@ -2,7 +2,7 @@
 id: fm-df9.4
 title: "Go-to picker: jump to a session, a card or a page by typing"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-df9
 blocked_by: ["fm-df9.3"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-03
-closed: null
-close_reason: null
+closed: 2026-12-04
+close_reason: "Merged in PR 65 (34cc8a5); try-it answered Works"
 ---
 
 Spec: `docs/specs/sessions-navigation.md`. Design pack: `docs/specs/sessions-navigation.design.md`. Read both before you start; the decision numbers below are the spec's. Mockup: https://claude.ai/artifact/1u1XUQfuUnRpNJPcw5CGnA. The foreman repo has no JavaScript package setup and no JavaScript test runner; do not add one.
