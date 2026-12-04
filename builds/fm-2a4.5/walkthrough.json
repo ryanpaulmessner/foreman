@@ -1,0 +1,89 @@
+{
+  "intro": "A session row on the Sessions page now has Snooze (1 hour, Tonight, Tomorrow), the same choices as a card in Needs you. A snoozed session leaves the tree and the Done count and waits in a folded \"Snoozed <n>\" group under the tree, with its wake time and a Wake button. It comes back at its time, by Wake, or at once when it starts to wait on you. A session that waits on you has no Snooze; you snooze its card.",
+  "seed": [
+    "source /private/tmp/session-snooze/preview-env && mix run /private/tmp/session-snooze/seed.exs"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions",
+      "changed": "Working, Done and Idle rows have a Snooze clock button beside Pin, shown on hover and focus.",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip"
+      ],
+      "see": "Done 4 in the strip and no Snoozed group under the tree.",
+      "check": "#done-count:text-is('4')"
+    },
+    {
+      "say": "Snooze a Done session for 1 hour",
+      "changed": "The row leaves the tree and the Done count; a folded Snoozed group appears under the tree.",
+      "do": [
+        "click #snooze-session-22222222-2222-4222-8222-000000000010-toggle",
+        "wait #snooze-hour-22222222-2222-4222-8222-000000000010",
+        "click #snooze-hour-22222222-2222-4222-8222-000000000010",
+        "wait #snoozed-sessions"
+      ],
+      "see": "release-tests is gone from the tree, Done shows 3, and \"Snoozed 1\" sits folded under the tree.",
+      "check": "#done-count:text-is('3')"
+    },
+    {
+      "say": "Snooze a Working and an Idle session",
+      "changed": "The same menu works on Working and Idle rows.",
+      "do": [
+        "click #snooze-session-22222222-2222-4222-8222-000000000004-toggle",
+        "wait #snooze-tomorrow-22222222-2222-4222-8222-000000000004",
+        "click #snooze-tomorrow-22222222-2222-4222-8222-000000000004",
+        "wait #snoozed-count:text-is('2')",
+        "click #snooze-session-22222222-2222-4222-8222-000000000006-toggle",
+        "wait #snooze-hour-22222222-2222-4222-8222-000000000006",
+        "click #snooze-hour-22222222-2222-4222-8222-000000000006",
+        "wait #snoozed-count:text-is('3')"
+      ],
+      "see": "session-snooze and pins left the tree; the group says Snoozed 3.",
+      "check": "#snoozed-count:text-is('3')"
+    },
+    {
+      "say": "Open the Snoozed group",
+      "changed": "Each snoozed session shows its name, \"until <time>\" and Wake.",
+      "do": [
+        "click #snoozed-sessions summary",
+        "wait #wake-session-22222222-2222-4222-8222-000000000010"
+      ],
+      "see": "Three rows, soonest wake first, each with until and its clock time and a Wake button.",
+      "check": "#snoozed-until-22222222-2222-4222-8222-000000000010"
+    },
+    {
+      "say": "Wake the Done session",
+      "changed": "Wake puts it back in its place with its real state.",
+      "do": [
+        "click #wake-session-22222222-2222-4222-8222-000000000010",
+        "wait #tree-state-22222222-2222-4222-8222-000000000010-label:has-text('Done')"
+      ],
+      "see": "release-tests is back under release-checks, still Done, and Done shows 4 again; the group says Snoozed 2.",
+      "check": "#done-count:text-is('4')"
+    },
+    {
+      "say": "Switch to Grid",
+      "changed": "The Snooze action and the Snoozed group work in the Grid view too.",
+      "do": [
+        "click #sessions-view-grid",
+        "wait #grid-card-22222222-2222-4222-8222-000000000009",
+        "click #grid-snooze-session-22222222-2222-4222-8222-000000000009-toggle",
+        "wait #grid-snooze-hour-22222222-2222-4222-8222-000000000009",
+        "click #grid-snooze-hour-22222222-2222-4222-8222-000000000009",
+        "wait #snoozed-count:text-is('3')"
+      ],
+      "see": "release-build leaves the grid and joins the Snoozed group.",
+      "check": "#snoozed-row-22222222-2222-4222-8222-000000000009"
+    },
+    {
+      "say": "A session that waits on you has no Snooze",
+      "changed": "Waiting rows offer no session snooze; you snooze the card in Needs you.",
+      "do": [
+        "wait #grid-card-22222222-2222-4222-8222-000000000007"
+      ],
+      "see": "needs-answer shows Waiting on you and has Pin, Peek and Focus terminal but no clock button.",
+      "check": "#grid-card-22222222-2222-4222-8222-000000000007:not(:has(.bb-session-snooze))"
+    }
+  ]
+}
