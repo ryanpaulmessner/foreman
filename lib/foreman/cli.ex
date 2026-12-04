@@ -54,6 +54,7 @@ defmodule Foreman.CLI do
     look_at: :string,
     scratchpad: :string,
     timeout: :integer,
+    wait: :boolean,
     any: :boolean,
     json: :boolean,
     actor: :string,
@@ -179,6 +180,9 @@ defmodule Foreman.CLI do
 
   defp run_overlay(args, opts) do
     case parse(args) do
+      {:ok, %{request: %{"action" => "send"} = request, json: json?}} ->
+        Foreman.SendCLI.run(Map.put(request, "request_id", Ecto.UUID.generate()), json?, opts)
+
       {:ok, %{request: request, json: json?}} ->
         request = Map.put(request, "request_id", Ecto.UUID.generate())
 
@@ -293,7 +297,8 @@ defmodule Foreman.CLI do
     end
   end
 
-  defp result_code(body, fallback) do
+  @doc "The CLI spec's exit code for a result kind (decision 6), or `fallback`."
+  def result_code(body, fallback) do
     Map.get(
       %{
         "saved" => 0,
@@ -392,7 +397,15 @@ defmodule Foreman.CLI do
 
     {_, positional, _} = OptionParser.parse(args, strict: @switches)
 
-    if List.first(positional) in ["ask", "withdraw", "card-reply", "answer", "epic", "wait"] and
+    if List.first(positional) in [
+         "ask",
+         "withdraw",
+         "card-reply",
+         "answer",
+         "epic",
+         "wait",
+         "send"
+       ] and
          Enum.take(positional, 2) != ["ask", "session_waiting"],
        do: result_code(%{"kind" => kind}, 0),
        else: 0
@@ -763,6 +776,28 @@ defmodule Foreman.CLI do
           |> Map.put("transient", request_kind == "session_waiting")
 
         {:ok, %{request: request, json: opts[:json] || false}}
+
+      {[], ["send", target, text]} when kind == "ticket" ->
+        timeout = Keyword.get(opts, :timeout, Foreman.SessionSends.default_timeout())
+
+        if target != "" and String.trim(text) != "" and
+             timeout in 1..Foreman.SessionSends.max_timeout() do
+          request =
+            request_identity(opts, defaults)
+            |> Map.merge(%{
+              "action" => "send",
+              "target" => target,
+              "text" => text,
+              "timeout" => timeout,
+              "wait" => opts[:wait] == true
+            })
+            |> Map.merge(tmux_identity(defaults))
+
+          {:ok, %{request: request, json: opts[:json] || false}}
+        else
+          {:error,
+           "usage: foreman send <session> <text> [--timeout <1-#{Foreman.SessionSends.max_timeout()}>] [--wait]"}
+        end
 
       {[], ["card-reply", id]} when kind == "ticket" ->
         with true <- is_binary(opts[:text]) != is_binary(opts[:body_file]),

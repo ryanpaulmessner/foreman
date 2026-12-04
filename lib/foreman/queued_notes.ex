@@ -206,14 +206,22 @@ defmodule Foreman.QueuedNotes do
     end
   end
 
-  defp check(note, opts, may_type) do
+  @doc """
+  The queue's check without a claim: records a start, then moves the message on a tick
+  that cannot type (hold time ended, session ended, start timeout, stale attempt).
+  """
+  def settle(id, opts \\ []) do
+    note = get(id)
     if note.state == "entered", do: observe_target(note.coordinator_id, opts)
 
-    note =
-      transaction(fn ->
-        current = locked(note.id)
-        move(current, {:tick, tick(current, now(opts), false)}, now(opts), opts)
-      end)
+    transaction(fn ->
+      current = locked(id)
+      move(current, {:tick, tick(current, now(opts), false)}, now(opts), opts)
+    end)
+  end
+
+  defp check(note, opts, may_type) do
+    note = settle(note.id, opts)
 
     if note.state == "waiting" and may_type do
       target = Repo.get!(AgentSession, note.coordinator_id)
