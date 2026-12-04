@@ -2,7 +2,7 @@
 id: fm-df9.5
 title: "Use \"Done\" in the n key, the picker and the peek"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-df9
 blocked_by: ["fm-2a4.4","fm-df9.4"]

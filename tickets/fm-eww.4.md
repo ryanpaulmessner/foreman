@@ -2,7 +2,7 @@
 id: fm-eww.4
 title: "Resume from the banner"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: ["fm-eww.3"]
