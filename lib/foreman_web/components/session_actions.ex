@@ -19,13 +19,13 @@ defmodule ForemanWeb.SessionActions do
       :if={@view.label in ["Done", "Idle"]}
       id={"#{@prefix}seen-#{@row.id}"}
       type="button"
-      class="bb-iconbtn bb-session-pin"
+      class="bb-iconbtn bb-session-pin bb-session-seen"
       phx-click={if @view.label == "Done", do: "mark-seen", else: "mark-not-seen"}
       phx-value-id={@row.id}
       aria-label={@label}
       title={@label}
     >
-      <.icon name={if @view.label == "Done", do: "hero-eye", else: "hero-eye-slash"} class="size-4" />
+      <.icon name={if @view.label == "Done", do: "hero-check", else: "hero-eye-slash"} class="size-4" />
     </button>
     """
   end

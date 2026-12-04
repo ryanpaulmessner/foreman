@@ -30,18 +30,18 @@ defmodule ForemanWeb.SessionGrid do
       >
         <span class="sr-only">Open {@item.row.name}</span>
       </.link>
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="bb-grid-head flex items-center gap-2 min-w-0">
         <strong class="font-mono text-xs truncate" title={@item.row.name}>{@item.row.name}</strong>
         <span :if={@item.row.kind != "build"} class="bb-session-kind">
           {if @item.row.kind == "main_coordinator", do: "main", else: "epic"}
         </span>
         <div class="bb-session-actions bb-grid-actions">
-          <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
           <ForemanWeb.SessionActions.seen
             row={@item.row}
             view={@item.view}
             prefix={@prefix <> "grid-"}
           />
+          <ForemanWeb.SessionActions.pin row={@item.row} prefix={@prefix <> "grid-"} />
           <ForemanWeb.Panels.button
             id={"#{@prefix}grid-peek-#{@item.id}"}
             session_id={@item.id}

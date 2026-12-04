@@ -1,5 +1,5 @@
 defmodule ForemanWeb.SessionSeen do
-  @moduledoc "Runs the output-tab dwell in its LiveView; timer tokens reject old visits."
+  @moduledoc "Runs the output-tab and peek dwell in their LiveViews; timer tokens reject old visits."
   import Phoenix.Component, only: [assign: 2, assign: 3]
   alias Foreman.{AgentSessions, SessionSeen, SessionSeenDwell}
 
@@ -13,6 +13,10 @@ defmodule ForemanWeb.SessionSeen do
       )
 
   def view(socket) do
+    view(socket, socket.assigns.connected and socket.assigns.tab == :output)
+  end
+
+  def view(socket, shown?) do
     id = socket.assigns.row && socket.assigns.row.id
 
     socket =
@@ -25,8 +29,7 @@ defmodule ForemanWeb.SessionSeen do
       end
 
     view = %{
-      shown:
-        socket.assigns.connected and socket.assigns.row != nil and socket.assigns.tab == :output,
+      shown: shown? and socket.assigns.row != nil,
       visible: socket.assigns.visible,
       focused: socket.assigns.focused
     }

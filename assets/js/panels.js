@@ -67,8 +67,13 @@ export const Panels = {
 
 export const PeekOutput = {
   mounted() {
-    this.onVisibility = () => this.pushEvent("peek-visibility", {visible: document.visibilityState === "visible"})
+    this.onVisibility = () => this.pushEvent("peek-visibility", {
+      visible: document.visibilityState === "visible",
+      focused: document.hasFocus()
+    })
     document.addEventListener("visibilitychange", this.onVisibility)
+    window.addEventListener("focus", this.onVisibility)
+    window.addEventListener("blur", this.onVisibility)
     this.onVisibility()
     this.atEnd = true
     this.resize = new ResizeObserver(() => this.fit())
@@ -100,5 +105,7 @@ export const PeekOutput = {
   destroyed() {
     this.resize.disconnect()
     document.removeEventListener("visibilitychange", this.onVisibility)
+    window.removeEventListener("focus", this.onVisibility)
+    window.removeEventListener("blur", this.onVisibility)
   }
 }

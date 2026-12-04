@@ -743,12 +743,12 @@ defmodule ForemanWeb.SessionsLive do
                       <SessionState.badge id={"pinned-state-#{item.id}"} view={item.view} />
                     </div>
                     <div class="bb-session-actions">
-                      <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
                       <ForemanWeb.SessionActions.seen
                         row={item.row}
                         view={item.view}
                         prefix="pinned-"
                       />
+                      <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
                       <ForemanWeb.Panels.button
                         id={"pinned-peek-#{item.id}"}
                         session_id={item.id}
@@ -809,15 +809,26 @@ defmodule ForemanWeb.SessionsLive do
           </section>
           <section :if={@done_count > 0} id="done-strip" class="mb-4">
             <h2 class="font-semibold mb-2">
-              Done <span class="text-foreground-softer">{@done_count}</span>
+              Done <span id="done-count" class="text-foreground-softer">{@done_count}</span>
             </h2>
             <div id="done-sessions" phx-update="stream" class="bb-session-waiting">
-              <.link
+              <div
                 :for={{id, item} <- @streams.done_rows}
                 id={id}
-                navigate={~p"/sessions/#{item.id}"}
-                class="bb-session-wait border-l-success"
+                class="bb-session-wait bb-session-done relative"
               >
+                <.link
+                  navigate={~p"/sessions/#{item.id}"}
+                  class="bb-session-row-link"
+                  aria-label={"Open #{item.row.name}"}
+                >
+                  <span class="sr-only">Open {item.row.name}</span>
+                </.link>
+                <ForemanWeb.Panels.button
+                  id={"done-peek-#{item.id}"}
+                  session_id={item.id}
+                  name={item.row.name}
+                />
                 <span class="font-medium text-xs truncate">{item.row.name}</span>
                 <span
                   class="text-xs text-foreground-softer truncate"
@@ -825,7 +836,7 @@ defmodule ForemanWeb.SessionsLive do
                 >
                   {item.view.second}
                 </span>
-              </.link>
+              </div>
             </div>
           </section>
           <section id="all-sessions" class="bb-panel bb-session-panel">
@@ -1012,8 +1023,8 @@ defmodule ForemanWeb.SessionsLive do
                       />
                     </div>
                     <div class="bb-session-actions">
-                      <ForemanWeb.SessionActions.pin row={item.row} />
                       <ForemanWeb.SessionActions.seen row={item.row} view={item.view} />
+                      <ForemanWeb.SessionActions.pin row={item.row} />
                       <ForemanWeb.Panels.button
                         id={"peek-#{item.id}"}
                         session_id={item.id}
