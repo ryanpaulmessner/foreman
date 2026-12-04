@@ -250,10 +250,14 @@ defmodule ForemanWeb.SessionLive do
             :focus,
             :park
           ],
-          &(&1 != primary and on?(controls, &1))
+          &(&1 != primary and on?(controls, &1) and
+              not (&1 == :answer and rule_card?(socket.assigns.card)))
         )
     )
   end
+
+  # A card the board made from the screen is answered in the terminal, never on the board.
+  defp rule_card?(card), do: card != nil and card.facts["source"] == "rule"
 
   # The confirm and the result line close when the session changes under them.
   defp changed(%{assigns: %{row: row, panel_key: key}} = socket) do
@@ -520,7 +524,7 @@ defmodule ForemanWeb.SessionLive do
       on?(controls, :retry) -> :retry
       row.state == "waiting.usage_limit" and on?(controls, :continue) -> :continue
       row.state == "waiting.permission" and on?(controls, :focus) -> :focus
-      card && card.facts["source"] == "rule" -> if(on?(controls, :focus), do: :focus)
+      rule_card?(card) -> if(on?(controls, :focus), do: :focus)
       card -> :answer
       on?(controls, :resume) -> :resume
       on?(controls, :relaunch_build) -> :relaunch_build

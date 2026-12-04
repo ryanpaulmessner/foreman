@@ -135,6 +135,8 @@ defmodule ForemanWeb.SessionEvidenceTest do
 
       assert has_element?(view, "#session-next-step #session-control-focus .hero-command-line")
       refute has_element?(view, "#session-next-step #session-answer")
+      refute has_element?(view, "#session-control-answer")
+      refute has_element?(view, "#session-answer")
     end
   end
 
@@ -155,6 +157,24 @@ defmodule ForemanWeb.SessionEvidenceTest do
     {:ok, view, _} = live(conn, "/sessions/#{row.id}")
     assert has_element?(view, "#session-next-step h2", "It asked you a question.")
     assert has_element?(view, "#session-next-step #session-answer", "Answer on the card")
+  end
+
+  test "a hook permission card keeps the Answer on the card row link", %{conn: conn} do
+    row = agent_session(kind: "epic_coordinator")
+    {:ok, row, _} = Foreman.AgentSessions.fire(row, :permission_prompt)
+
+    Foreman.Repo.insert!(%Foreman.Requests.Request{
+      repo_key: "sample",
+      bead_id: "s-1",
+      actor: "claude",
+      kind: "session_waiting",
+      state: "pending",
+      agent_session_id: row.id,
+      facts: %{"reason" => "permission"}
+    })
+
+    {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+    assert has_element?(view, "#session-control-answer", "Answer on the card")
     refute has_element?(view, "#session-next-step", "The board does not type this answer.")
   end
 

@@ -37,6 +37,33 @@ defmodule ForemanWeb.PeekLiveTest do
     refute_receive {:capture, _}, 2_100
   end
 
+  test "the peek header ends a working session's status with its evidence", %{conn: conn} do
+    row = agent_session(pane_id: "%41", kind: "epic_coordinator")
+    {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
+
+    row
+    |> Ecto.Changeset.change(
+      status_signal: "rule",
+      status_rule: "working",
+      state_at: DateTime.add(DateTime.utc_now(), -120)
+    )
+    |> Foreman.Repo.update!()
+
+    {:ok, view, _} = live_isolated(conn, ForemanWeb.PeekLive, session: %{"id" => row.id})
+    assert has_element?(view, "#peek-state-label", "Working")
+    assert has_element?(view, "#peek-state-second", "for 2 min · screen")
+  end
+
+  test "an ended session's peek header has no evidence part", %{conn: conn} do
+    row = agent_session(kind: "epic_coordinator")
+    row = row |> Ecto.Changeset.change(status_signal: "screen") |> Foreman.Repo.update!()
+    row = Foreman.AgentSessions.end_session(row)
+    {:ok, view, _} = live_isolated(conn, ForemanWeb.PeekLive, session: %{"id" => row.id})
+    assert has_element?(view, "#peek-state-label", "Ended")
+    refute has_element?(view, "#peek-state", "screen")
+    refute has_element?(view, "#peek-state", "activity rule")
+  end
+
   test "the compact header has named controls and build context", %{conn: conn} do
     parent = agent_session(name: "coordinator", kind: "main_coordinator")
     row = agent_session(name: "build", parent_id: parent.id)
