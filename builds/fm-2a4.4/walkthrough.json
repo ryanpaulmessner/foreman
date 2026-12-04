@@ -1,0 +1,50 @@
+{
+  "intro": "Sessions now marks an idle session \"Done\" when it finished after you last looked at it, so new results stand out among the 14 sessions. Done sessions get their own group in the top strip, with a green accent and a Peek button. Each row has Mark as seen and Mark as not seen, in the same action slots on every row. The mark clears when you look: terminal focus, the output tab, or two seconds in a peek.",
+  "seed": [
+    "source /private/tmp/done-mark/preview-env && mix run /private/tmp/done-mark/seed.exs && mix run /private/tmp/done-mark/review-seed.exs"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions",
+      "changed": "A Done group with a green accent sits under Waiting on you.",
+      "do": ["goto /sessions", "wait #done-strip"],
+      "see": "Done 4: foreman, done-mark, release-tests and release-docs, each finished a few minutes ago, each with a Peek button.",
+      "check": "#done-count:text-is('4')"
+    },
+    {
+      "say": "Find a Done row in the tree",
+      "changed": "The row badge says Done and the second line says when it finished.",
+      "do": ["wait #tree-row-11111111-1111-4111-8111-000000000010"],
+      "see": "release-tests shows a green Done badge and \"finished a few minutes ago\". Its actions are Mark as seen, Pin, Peek and Focus terminal, in the same column as on every other row.",
+      "check": "#tree-state-11111111-1111-4111-8111-000000000010:has-text('Done')"
+    },
+    {
+      "say": "Mark it as seen",
+      "changed": "Mark as seen clears Done without opening the session.",
+      "do": ["click #seen-11111111-1111-4111-8111-000000000010", "wait #tree-state-11111111-1111-4111-8111-000000000010:has-text('Idle')"],
+      "see": "release-tests is Idle, it left the Done group, and the count is 3.",
+      "check": "#done-count:text-is('3')"
+    },
+    {
+      "say": "Mark it as not seen",
+      "changed": "Mark as not seen brings Done back with its original finish time.",
+      "do": ["click #seen-11111111-1111-4111-8111-000000000010[aria-label='Mark as not seen']", "wait #tree-state-11111111-1111-4111-8111-000000000010:has-text('Done')"],
+      "see": "release-tests is Done again, finished a few minutes ago, and the count is back to 4.",
+      "check": "#done-count:text-is('4')"
+    },
+    {
+      "say": "Switch to Grid",
+      "changed": "Grid sorts Done cards right after Waiting cards; Done cards have a green border.",
+      "do": ["click #sessions-view-grid", "wait #grid-card-11111111-1111-4111-8111-000000000010"],
+      "see": "Under release-checks, the waiting card comes first, then the two Done cards, then Working and Idle.",
+      "check": "#grid-state-11111111-1111-4111-8111-000000000010:has-text('Done')"
+    },
+    {
+      "say": "Open the Done session page",
+      "changed": "The session page uses the same Done badge and heading.",
+      "do": ["goto /sessions/11111111-1111-4111-8111-000000000004?tab=details", "wait #session-done"],
+      "see": "done-mark shows the green Done badge and the heading \"Done.\"",
+      "check": "#session-done"
+    }
+  ]
+}
