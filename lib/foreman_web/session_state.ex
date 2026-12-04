@@ -72,6 +72,9 @@ defmodule ForemanWeb.SessionState do
   defp evidence_line(view, %{pane_unreadable: true, ended_at: nil} = facts, now),
     do: unreadable(view, facts[:last_seen_at] || facts[:state_at], now)
 
+  # sessions-polish decision 3: a Done line is only "finished <time> ago"; no signal part.
+  defp evidence_line(%{label: "Done"} = view, _, _), do: view
+
   defp evidence_line(view, %{status_signal: "rule", state: state} = facts, now)
        when state in ["waiting.permission", "waiting.question"] do
     name = if state == "waiting.permission", do: "Permission prompt", else: "Question"

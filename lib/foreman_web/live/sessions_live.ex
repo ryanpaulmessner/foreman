@@ -836,6 +836,8 @@ defmodule ForemanWeb.SessionsLive do
                 :for={{id, item} <- @streams.done_rows}
                 id={id}
                 class="bb-session-wait bb-session-done relative"
+                data-key-row={~p"/sessions/#{item.id}"}
+                data-key-peek={item.id}
               >
                 <.link
                   navigate={~p"/sessions/#{item.id}"}

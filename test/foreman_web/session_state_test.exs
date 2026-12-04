@@ -23,6 +23,34 @@ defmodule ForemanWeb.SessionStateTest do
     assert view(Map.put(done, :state, "ended")).label == "Ended"
   end
 
+  for signal <- ["screen", "rule", "title", "report", "activity", nil] do
+    test "a Done row keeps its finish line with no #{inspect(signal)} evidence part" do
+      done = %{
+        state: "idle",
+        finished_at: @five_ago,
+        seen_at: nil,
+        status_signal: unquote(signal)
+      }
+
+      assert %{label: "Done", second: "finished 5 min ago", at: @five_ago} = view(done)
+      assert view(Map.put(done, :seen_at, @now)).label == "Idle"
+    end
+  end
+
+  test "an unreadable Done pane keeps the Done label and says the board cannot read it" do
+    done = %{
+      state: "idle",
+      finished_at: @five_ago,
+      status_signal: "screen",
+      pane_unreadable: true,
+      ended_at: nil,
+      last_seen_at: @five_ago
+    }
+
+    assert %{label: "Done", second: second} = view(done)
+    assert second == "Status from 5 min ago. The board cannot read this pane now."
+  end
+
   test "screen evidence keeps the review handoff detail" do
     result =
       view(%{
