@@ -1,0 +1,36 @@
+{
+  "intro": "At phone width, a card in the Done strip on Sessions cut its finish time to \"finished 2\u2026\". Now the Done strip starts below the Tree/Grid switch on a phone, and a card's name and finish time wrap to more lines instead of being cut. Desktop and tablet look the same as before. The recorder runs at 1440x900 only, so the phone view is in a separate 390x844 video (evidence/phone-390/).",
+  "seed": [
+    "cd /Users/ryanmessner/dev/foreman-worktrees/done-strip && . /private/tmp/done-strip/preview-env.sh && mix run --no-start /private/tmp/done-strip/seed.exs five"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions",
+      "changed": "",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip"
+      ],
+      "see": "The Done strip with five cards above All sessions.",
+      "check": "#done-sessions"
+    },
+    {
+      "say": "Read a card's finish time",
+      "changed": "On a phone the full finish time shows, on a second line if needed. On this desktop width it looked the same before.",
+      "do": [
+        "wait #done-sessions .bb-session-done > span:text-is('finished 2 min ago')"
+      ],
+      "see": "The card shows \"finished 2 min ago\" in full.",
+      "check": "#done-sessions .bb-session-done > span:text-is('finished 2 min ago')"
+    },
+    {
+      "say": "Find the long session name",
+      "changed": "On a phone the long name wraps over several lines. On desktop and tablet it is still cut, as before.",
+      "do": [
+        "wait #done-sessions .bb-session-done > span:text-is('build-the-very-long-session-name-for-the-sessions-done-strip-on-a-phone')"
+      ],
+      "see": "The card for the long name, with \"finished 3 h ago\".",
+      "check": "#done-sessions .bb-session-done > span:text-is('build-the-very-long-session-name-for-the-sessions-done-strip-on-a-phone')"
+    }
+  ]
+}
