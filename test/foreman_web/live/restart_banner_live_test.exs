@@ -296,6 +296,34 @@ defmodule ForemanWeb.RestartBannerLiveTest do
     assert second.state == "offered"
   end
 
+  test "the agent text: harness and model, or the harness alone when the model is not known",
+       %{conn: conn} do
+    # The board's own launch path: a main coordinator it starts has no model on its row.
+    {:ok, planning, :fresh} =
+      Foreman.Sessions.prepare_coordinator(:fresh, workdir: System.tmp_dir!())
+
+    main = AgentSessions.get(planning.session_id)
+    assert %{kind: "main_coordinator", model: nil} = main
+    epic = claude("epic", %{kind: "epic_coordinator"})
+    restart([main, epic])
+
+    {:ok, view, _} = live(conn, "/sessions")
+
+    agent = fn id ->
+      view
+      |> element("#restart-agent-#{id}")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    assert agent.(main.id) == "claude"
+    assert has_element?(view, "#restart-agent-#{main.id}[title='claude']")
+    assert agent.(epic.id) == "claude · claude-opus-5-5"
+    refute has_element?(view, "#restart-banner", "model unknown")
+  end
+
   test "the banner sits above the Pinned, Waiting and Done strips", %{conn: conn} do
     restart([claude("a"), claude("b")])
     pinned = claude("pinned")

@@ -393,10 +393,18 @@ defmodule Foreman.RestartResumeTest do
     assert result("b") == {"waiting", nil}
   end
 
-  test "a restart that ends a row's session again clears its old-server pane id", c do
+  test "a session ended by a restart has no stored pane id (fm-eww.6)" do
+    a = claude("a", %{pane_id: "%3"})
+    restart([a])
+    assert %{end_reason: "restart", pane_id: nil} = AgentSessions.get(a.id)
+  end
+
+  test "the banner start clears an old-server pane id left by a restart before fm-eww.6", c do
     a = claude("a", %{pane_id: "%3"})
     batch = restart([a])
-    assert AgentSessions.get(a.id).pane_id == "%3"
+
+    # A row ended in a restart by the code before fm-eww.6 kept its pane id.
+    Repo.update_all(from(s in AgentSession, where: s.id == ^a.id), set: [pane_id: "%3"])
     {:ok, _} = RestartBatches.resume(batch.id)
     Agent.update(c.results, &Map.put(&1, "a", :hang))
     pid = runner(c)
