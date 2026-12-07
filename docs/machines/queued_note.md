@@ -19,6 +19,7 @@ stateDiagram-v2
     typing --> failed_while_typing: restart / save(lost)
     entered --> sent_not_started: restart / save(sent_not_started)
     waiting --> cancelled: withdraw / save(withdrawn)
+    waiting --> waiting: prompt_text / save(prompt_text)
     state "done: sent_started, sent_not_started, not_entered, expired, cancelled, session_ended, failed_while_typing" as done
 ```
 
@@ -35,6 +36,7 @@ stateDiagram-v2
 | waiting | failed_while_typing | invalid |  |
 | waiting | started | ignored |  |
 | waiting | restart | ignored |  |
+| waiting | prompt_text | -> waiting | save(prompt_text) |
 | waiting | withdraw | -> cancelled | save(withdrawn) |
 | typing | tick [stale?] | -> failed_while_typing | save(lost) |
 | typing | tick | ignored |  |
@@ -44,6 +46,7 @@ stateDiagram-v2
 | typing | failed_while_typing | -> failed_while_typing | save(typing_failed) |
 | typing | started | ignored |  |
 | typing | restart | -> failed_while_typing | save(lost) |
+| typing | prompt_text | ignored |  |
 | typing | withdraw | invalid |  |
 | entered | tick [start_timeout?] | -> sent_not_started | save(sent_not_started) |
 | entered | tick | ignored |  |
@@ -54,6 +57,7 @@ stateDiagram-v2
 | entered | started [started_in_time?] | -> sent_started | save(sent_started) |
 | entered | started | ignored |  |
 | entered | restart | -> sent_not_started | save(sent_not_started) |
+| entered | prompt_text | ignored |  |
 | entered | withdraw | invalid |  |
 | sent_started | tick | ignored |  |
 | sent_started | entered | invalid |  |
@@ -62,6 +66,7 @@ stateDiagram-v2
 | sent_started | failed_while_typing | invalid |  |
 | sent_started | started | ignored |  |
 | sent_started | restart | ignored |  |
+| sent_started | prompt_text | ignored |  |
 | sent_started | withdraw | invalid |  |
 | sent_not_started | tick | ignored |  |
 | sent_not_started | entered | invalid |  |
@@ -70,6 +75,7 @@ stateDiagram-v2
 | sent_not_started | failed_while_typing | invalid |  |
 | sent_not_started | started | ignored |  |
 | sent_not_started | restart | ignored |  |
+| sent_not_started | prompt_text | ignored |  |
 | sent_not_started | withdraw | invalid |  |
 | not_entered | tick | ignored |  |
 | not_entered | entered | invalid |  |
@@ -78,6 +84,7 @@ stateDiagram-v2
 | not_entered | failed_while_typing | invalid |  |
 | not_entered | started | ignored |  |
 | not_entered | restart | ignored |  |
+| not_entered | prompt_text | ignored |  |
 | not_entered | withdraw | invalid |  |
 | expired | tick | ignored |  |
 | expired | entered | invalid |  |
@@ -86,6 +93,7 @@ stateDiagram-v2
 | expired | failed_while_typing | invalid |  |
 | expired | started | ignored |  |
 | expired | restart | ignored |  |
+| expired | prompt_text | ignored |  |
 | expired | withdraw | invalid |  |
 | cancelled | tick | ignored |  |
 | cancelled | entered | invalid |  |
@@ -94,6 +102,7 @@ stateDiagram-v2
 | cancelled | failed_while_typing | invalid |  |
 | cancelled | started | ignored |  |
 | cancelled | restart | ignored |  |
+| cancelled | prompt_text | ignored |  |
 | cancelled | withdraw | invalid |  |
 | session_ended | tick | ignored |  |
 | session_ended | entered | invalid |  |
@@ -102,6 +111,7 @@ stateDiagram-v2
 | session_ended | failed_while_typing | invalid |  |
 | session_ended | started | ignored |  |
 | session_ended | restart | ignored |  |
+| session_ended | prompt_text | ignored |  |
 | session_ended | withdraw | invalid |  |
 | failed_while_typing | tick | ignored |  |
 | failed_while_typing | entered | invalid |  |
@@ -110,4 +120,5 @@ stateDiagram-v2
 | failed_while_typing | failed_while_typing | invalid |  |
 | failed_while_typing | started | ignored |  |
 | failed_while_typing | restart | ignored |  |
+| failed_while_typing | prompt_text | ignored |  |
 | failed_while_typing | withdraw | invalid |  |
