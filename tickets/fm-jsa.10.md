@@ -2,7 +2,7 @@
 id: fm-jsa.10
 title: "Waiting to send says the session is working when it is idle with text in its prompt"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: []
@@ -20,3 +20,6 @@ Found on 2026-12-07 in the real check (builds/fm-jsa.8/report.md, finding 2). Wh
 ## Acceptance
 - [ ] Ryan chose the line for the draft case on a card.
 - [ ] The card and the session page show that line when the hold comes from a draft, and the working line only when the session works.
+
+## Notes
+- 2026-12-07 claude: Ryan answered card b487ab6f on 2026-12-07: add a line for the draft case.
