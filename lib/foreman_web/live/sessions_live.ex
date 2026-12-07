@@ -975,7 +975,11 @@ defmodule ForemanWeb.SessionsLive do
                   name={item.row.name}
                 />
                 <span class="font-medium text-xs" title={item.action}>{item.action}</span>
-                <span class="text-xs text-foreground-softer truncate">
+                <span
+                  id={"waiting-name-#{item.id}"}
+                  class="text-xs text-foreground-softer truncate"
+                  title={item.row.name}
+                >
                   {item.row.name} ·
                   <ForemanWeb.TicketDetail.timestamp at={
                     item.facts.card_at || item.row.state_at || item.row.started_at
@@ -999,7 +1003,7 @@ defmodule ForemanWeb.SessionsLive do
             <div
               id="done-sessions"
               phx-update="stream"
-              class="bb-session-waiting bb-session-done-list"
+              class="bb-session-waiting"
             >
               <div
                 :for={{id, item} <- @streams.done_rows}
@@ -1020,10 +1024,17 @@ defmodule ForemanWeb.SessionsLive do
                   session_id={item.id}
                   name={item.row.name}
                 />
-                <span class="font-medium text-xs truncate">{item.row.name}</span>
                 <span
+                  id={"done-name-#{item.id}"}
+                  class="font-medium text-xs truncate"
+                  title={item.row.name}
+                >
+                  {item.row.name}
+                </span>
+                <span
+                  id={"done-time-#{item.id}"}
                   class="text-xs text-foreground-softer truncate"
-                  title={DateTime.to_iso8601(item.row.finished_at)}
+                  title={ForemanWeb.SnoozeUI.full_time(item.row.finished_at)}
                 >
                   {item.view.second}
                 </span>

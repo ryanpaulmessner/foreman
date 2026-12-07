@@ -219,9 +219,9 @@ defmodule Foreman.RestartBatches do
   most one time and at most one row is starting. Commit this before the launch: after a
   board restart a starting row is never started again.
 
-  A session that ended in a restart keeps the pane id of the old server, which a new
-  server can list again for another pane; that id is cleared here, or the single Resume
-  would refuse with `:still_open`.
+  `AgentSessions.end_in_restart/2` clears the old server's pane id; a row ended before
+  that change can still hold one, which a new server can list again for another pane, so
+  it is cleared here too, or the resume would refuse with `:still_open`.
   """
   def start_row(batch_id, session_id, %DateTime{} = now) do
     transact(batch_id, fn batch ->
