@@ -2,7 +2,7 @@
 id: fm-jsa.6
 title: "A note to all coordinators waits 10 minutes and lists results"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.3"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Merged in PR 68 (196532c): note to all coordinators waits up to 10 minutes and lists results; try-it answered Works"
 ---
 
 Spec: `docs/specs/safe-send.md`. Design pack: `docs/specs/safe-send.design.md`. Read both before you start; the decision numbers below are the spec's.
