@@ -1,0 +1,46 @@
+{
+  "intro": "Three small display fixes. The green Done badge on Sessions had text contrast of 4.32:1 in light; its text is now a little darker (4.55:1), and dark mode is unchanged. The shared relative time (\"2 min ago\") now shows the full time in words on hover, such as \"Monday, December 7, 2026 at 16:30 CST\", instead of an ISO string. The session page line \"Live · updated …\" now uses the newest of the last report and the last screen change, so a Pi build whose screen changes no longer says \"updated 45 min ago\".",
+  "seed": [
+    "cd /Users/ryanmessner/dev/foreman-worktrees/ui-polish && . /private/tmp/ui-polish/preview-env.sh && mix run --no-start /private/tmp/ui-polish/seed.exs"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions and find the Done badges",
+      "changed": "The Done badge text is slightly darker in light mode, so it reaches 4.5:1. The colour is the same green. Grid cards use the same badge (the recorder cannot click Grid: its panel covers the switch; see the grid screenshots in the report).",
+      "do": [
+        "goto /sessions",
+        "wait #done-strip"
+      ],
+      "see": "Three tree rows with a green Done badge: build-done, build-hours, build-just-now.",
+      "check": "[id^='tree-row-']:has-text('build-done') .bb-state-done:has-text('Done')"
+    },
+    {
+      "say": "Hover a Waiting card's time",
+      "changed": "The hover title of the shared relative time is the full time in words in the board timezone, not an ISO string. The datetime attribute is still ISO.",
+      "do": [
+        "wait #waiting-sessions [id^='waiting-name-']:has-text('wait-three-hours') time"
+      ],
+      "see": "Hovering \"3 h ago\" on wait-three-hours shows a title such as \"Monday, December 7, 2026 at 13:32 CST\".",
+      "check": "#waiting-sessions [id^='waiting-name-']:has-text('wait-three-hours') time[title*=', 2026 at '][datetime*='T']"
+    },
+    {
+      "say": "Open the Pi build's session page",
+      "changed": "",
+      "do": [
+        "click a[aria-label='Open pi-build-live']",
+        "wait #session-live-line"
+      ],
+      "see": "The pi-build-live page with the Live line under its name.",
+      "check": "#session-live-line"
+    },
+    {
+      "say": "Read the Live line",
+      "changed": "The line uses the newest of the last report (30 min ago) and the last screen change (seconds before the seed). Before this fix it used the register time and said \"updated 45 min ago\".",
+      "do": [
+        "wait #session-live-line"
+      ],
+      "see": "\"Live · updated just now\" (or a few minutes ago, counted from the seed), with the full time on hover.",
+      "check": "#session-live-line:not(:has-text('45 min ago')):not(:has-text('30 min ago')) time[title*=', 2026 at ']"
+    }
+  ]
+}
