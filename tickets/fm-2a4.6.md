@@ -2,7 +2,7 @@
 id: fm-2a4.6
 title: "Notify Ryan when a coordinator finishes its turn"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-2a4
 blocked_by: ["fm-2a4.4"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-03
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Merged: a notification when a coordinator finishes its turn; try-it answered Works (the real macOS banner was not shown in a check)"
 ---
 
 Spec: `docs/specs/sessions-polish.md`. Design pack: `docs/specs/sessions-polish.design.md`. Read both before you start; the decision numbers below are the spec's. Mockup: https://claude.ai/artifact/N71ZHN8PEUeQGbw57ToqAb (the row actions go at the right end of the row beside Focus terminal, not under the badge; see the pack's open findings).
