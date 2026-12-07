@@ -118,10 +118,11 @@ defmodule ForemanWeb.RestartBanner do
           </span>
           <span class="col-start-2 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-foreground-softer xl:contents">
             <span
+              id={"restart-agent-#{row.session.id}"}
               class="truncate"
-              title={"#{row.session.harness} · #{row.session.model}"}
+              title={agent(row.session)}
             >
-              {row.session.harness} · {row.session.model || "model unknown"}
+              {agent(row.session)}
             </span>
             <span class="truncate font-mono" title={row.session.ticket}>
               {row.session.ticket || "no ticket"}
@@ -167,6 +168,12 @@ defmodule ForemanWeb.RestartBanner do
   defp kind("main_coordinator"), do: "main"
   defp kind("epic_coordinator"), do: "epic"
   defp kind(_), do: "build"
+
+  # The model text is left out when the board does not know it (a coordinator it started).
+  defp agent(%{harness: harness, model: model}) when is_binary(model) and model != "",
+    do: "#{harness} · #{model}"
+
+  defp agent(%{harness: harness}), do: harness
 
   defp doing("working"), do: "Working"
   defp doing("idle"), do: "Idle"
