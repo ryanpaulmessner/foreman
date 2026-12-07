@@ -220,7 +220,7 @@ defmodule Foreman.CoordinatorIntegrationTest do
 
     File.write!(
       Path.join(c.dir, "claude"),
-      "#!/bin/sh\nprintf '%s\\n' \"$@\" > argv\nread line\nprintf '%s' \"$line\" > continued\n"
+      "#!/bin/sh\nprintf '%s\\n' \"$@\" > argv\nECHO_EDITOR_ONCE=1 exec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} continued #{c.socket} ready continued\n"
     )
 
     Sessions.reconcile()
@@ -233,6 +233,7 @@ defmodule Foreman.CoordinatorIntegrationTest do
                match?(["--resume", ^id, "--settings", _, "/orient"], argv(c))
            end)
 
+    {_, 0} = System.cmd("tmux", ["-S", c.socket, "wait-for", "ready"])
     assert ["--resume", ^id, "--settings", _, "/orient"] = argv(c)
     assert Sessions.prepare_coordinator(:fresh) == {:error, :coordinator_active}
 
@@ -259,6 +260,11 @@ defmodule Foreman.CoordinatorIntegrationTest do
     assert {:ok, _} = Foreman.SessionWaiting.continue(request_id)
     assert eventually(fn -> File.exists?(Path.join(c.dir, "continued")) end)
     assert File.read!(Path.join(c.dir, "continued")) == "continue"
+
+    assert eventually(fn ->
+             match?({:ok, %{state: :ended}}, SessionTmux.observe(Sessions.coordinator()))
+           end)
+
     Sessions.reconcile(idle_timeout: 0)
     assert Sessions.coordinator().state == :ended
   end

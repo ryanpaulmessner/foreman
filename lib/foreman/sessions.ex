@@ -439,22 +439,94 @@ defmodule Foreman.Sessions do
       end)
 
   def reconcile(opts \\ []) do
-    Foreman.SessionRegistry.reconcile(opts)
-    Foreman.SessionWaiting.reconcile_external()
-
-    Repo.all(from s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
-    |> Enum.each(fn s ->
-      Repo.transaction(fn ->
-        Foreman.SessionWaiting.lock(s.project)
-
-        locked({s.project, s.ticket})
-        |> observe(opts)
-        |> park_if_idle(opts)
-        |> reconcile_previous(opts)
-      end)
-    end)
-
+    reconcile(%{}, opts)
     :ok
+  end
+
+  def reconcile(history, opts) do
+    opts = Keyword.put(opts, :seen_listings, Foreman.SessionSeenObserver.listings(opts))
+    Foreman.SessionWaiting.reconcile_external(opts)
+    opts = list_tmux(opts)
+
+    {history, external_available?} =
+      case Foreman.SessionRegistry.reconcile(history, opts) do
+        {:ok, history} -> {history, true}
+        _ -> {history, false}
+      end
+
+    Foreman.SessionWaiting.reconcile_rule_sessions()
+
+    sessions = Repo.all(planning_query())
+
+    # `list_tmux/1` read the board windows when board sessions existed then; a board
+    # session that appeared since still gets a listing.
+    windows =
+      cond do
+        Keyword.has_key?(opts, :windows) -> opts[:windows]
+        sessions == [] -> {:ok, []}
+        true -> SessionTmux.list(opts)
+      end
+
+    opts = Keyword.put(opts, :windows, windows)
+
+    Enum.reduce(sessions, history, fn s, history ->
+      {:ok, history} =
+        Repo.transaction(fn ->
+          Foreman.SessionWaiting.lock(s.project)
+          {session, history} = observe(locked({s.project, s.ticket}), history, opts)
+          session |> park_if_idle(opts) |> reconcile_previous(opts)
+          history
+        end)
+
+      history
+    end)
+    |> Foreman.SessionSeenObserver.reconcile(
+      opts,
+      external_available? and match?({:ok, _}, windows)
+    )
+    |> prune_observations()
+    |> Foreman.SessionCaptures.save_observations()
+  end
+
+  defp planning_query,
+    do: from(s in PlanningSession, where: s.state != :parked or s.previous_windows != [])
+
+  # The tick's listings, read once: the external panes, and the board windows when a
+  # board session needs them. Rows are read before the listings, so a claim made while
+  # tmux is read is never ended. The restart check (spec decision 2) runs first; the
+  # steps after it skip the rows that it ended.
+  defp list_tmux(opts) do
+    registry = Foreman.SessionRegistry.read()
+    live = Foreman.TmuxRestart.live_rows()
+    panes = Keyword.get_lazy(opts, :panes, fn -> Foreman.SessionTargets.list(opts) end)
+
+    opts =
+      if Keyword.has_key?(opts, :windows) or not Repo.exists?(planning_query()),
+        do: opts,
+        else: Keyword.put(opts, :windows, SessionTmux.list(opts))
+
+    external = Foreman.TmuxRestart.external_socket(opts)
+    planning = Foreman.TmuxRestart.planning_socket(opts)
+
+    listings =
+      if planning != external and Keyword.has_key?(opts, :windows),
+        do: %{external => panes, planning => opts[:windows]},
+        else: %{external => panes}
+
+    ended = Foreman.TmuxRestart.check(listings, live, opts)
+    registry = %{registry | agents: Enum.reject(registry.agents, &MapSet.member?(ended, &1.id))}
+    opts |> Keyword.put(:panes, panes) |> Keyword.put(:registry, registry)
+  end
+
+  defp prune_observations(history) do
+    live =
+      Repo.all(
+        from s in Foreman.AgentSession,
+          where: is_nil(s.ended_at),
+          select: {s.id, s.tmux_server, s.pane_id, s.started_at}
+      )
+
+    Map.take(history, live)
   end
 
   defp reconcile_previous(session, opts) do
@@ -532,23 +604,40 @@ defmodule Foreman.Sessions do
     end
   end
 
-  defp observe(session, opts) do
+  defp observe(session, opts), do: session |> observe(%{}, opts) |> elem(0)
+
+  defp observe(session, history, opts) do
     case SessionTmux.observe(session, opts) do
       {:ok, :window_gone} when not is_nil(session.window) ->
-        transition(session, :window_gone)
+        {transition(session, :window_gone), history}
 
       {:ok, %{window: window, state: state} = seen} ->
         session = save(session, %{window: window})
 
-        # The board window's activity time, read in the same tmux call (Decision 7).
-        if state == :running and is_binary(seen[:activity]),
-          do: AgentSessions.observe_output(session.session_id, "w:" <> seen.activity, opts)
+        history =
+          if state == :running and is_binary(seen[:activity]) do
+            case AgentSessions.get(session.session_id) do
+              nil ->
+                history
+
+              row ->
+                Foreman.SessionStatusObserver.observe(
+                  row,
+                  Map.put(seen, :panes, "1"),
+                  history,
+                  opts
+                )
+            end
+          else
+            history
+          end
 
         session = if state in [:running, :ended], do: transition(session, :started), else: session
-        if state == :ended, do: transition(session, :exited), else: session
+        session = if state == :ended, do: transition(session, :exited), else: session
+        {session, history}
 
       _ ->
-        session
+        {session, history}
     end
   end
 

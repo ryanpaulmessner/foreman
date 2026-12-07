@@ -213,9 +213,11 @@ defmodule Foreman.SessionModelResumeTest do
     base = runner(ctx, state)
 
     run = fn exe, args, options ->
+      {output, code} = base.(exe, args, options)
+
       if "capture-pane" in args and "%42" in args,
-        do: {"Bifrost anthropic/claude-opus-5-5", 0},
-        else: base.(exe, args, options)
+        do: {String.replace(output, " · pinned", ""), code},
+        else: {output, code}
     end
 
     assert {:error, {:model_resume_partial, :opened, :pin_unconfirmed}} =
@@ -242,12 +244,14 @@ defmodule Foreman.SessionModelResumeTest do
     base = runner(ctx, state)
 
     run = fn exe, args, options ->
+      {output, code} = base.(exe, args, options)
+
       if "capture-pane" in args and "%42" in args,
         do:
           {"Bifrost · pinned anthropic/claude-opus-5-5\n" <>
-             String.duplicate("history\n", 20) <> "Bifrost · unpinned anthropic/claude-opus-5-5\n",
-           0},
-        else: base.(exe, args, options)
+             String.duplicate("history\n", 20) <>
+             String.replace(output, " · pinned", " · unpinned"), code},
+        else: {output, code}
     end
 
     assert {:error, {:model_resume_partial, :opened, :pin_unconfirmed}} =
@@ -384,8 +388,8 @@ defmodule Foreman.SessionModelResumeTest do
             {{"Usage limit reached", 0}, s}
 
           "capture-pane" in args ->
-            {{"Bifrost#{if(s.pinned, do: " · pinned", else: "")} anthropic/claude-opus-5-5", 0},
-             s}
+            {{"───\n\n───\nBifrost#{if(s.pinned, do: " · pinned", else: "")} anthropic/claude-opus-5-5",
+              0}, s}
 
           "new-session" in args ->
             {{"%42\n", 0}, s}
@@ -398,5 +402,6 @@ defmodule Foreman.SessionModelResumeTest do
         end
       end)
     end
+    |> Foreman.TestPromptBox.wrap()
   end
 end

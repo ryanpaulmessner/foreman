@@ -9,7 +9,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
   # A stand-in tmux for the page: the tree check sees an empty server, the controls see
   # `pane`, Claude's prompt is idle and no client is attached. `fail` names commands that fail.
-  defp tmux(pane, fail \\ []) do
+  defp tmux(pane, fail \\ [], harness \\ "claude") do
     test = self()
 
     runner = fn "tmux", args, _ ->
@@ -21,21 +21,33 @@ defmodule ForemanWeb.SessionControlsLiveTest do
       format = Enum.find(args, "", &String.contains?(&1, "pane_id"))
 
       cond do
-        command in fail -> {"failed", 1}
+        command in fail ->
+          {"failed", 1}
+
         # The tree's listing (`Foreman.SessionTargets`): the server answers.
-        format =~ "@build" or is_nil(pane) -> {"", 0}
+        format =~ "@build" or is_nil(pane) ->
+          {"", 0}
+
         # The controls' pane check (`Foreman.SessionPane`).
-        format =~ "pane_current_path" -> {Enum.join([pane, "w", "1", "1", "", ""], "\t"), 0}
+        format =~ "pane_current_path" ->
+          {Enum.join([pane, "w", "1", "1", "", ""], "\t"), 0}
+
         # Focus and the reply path (`Foreman.RequestSource`).
-        command == "list-panes" -> {Enum.join([pane, "@1", "s", "w", "1"], "\t"), 0}
-        command == "capture-pane" -> {@idle_screen, 0}
-        true -> {"", 0}
+        command == "list-panes" ->
+          {Enum.join([pane, "@1", "s", "w", "1"], "\t"), 0}
+
+        command == "capture-pane" ->
+          {if(harness == "pi", do: "───\n\n───\n", else: @idle_screen), 0}
+
+        true ->
+          {"", 0}
       end
     end
 
     Application.put_env(:foreman, :session_controls_tmux,
-      runner: runner,
+      runner: Foreman.TestPromptBox.wrap(runner),
       key_delay: 0,
+      chunk_delay: 0,
       platform: :none
     )
 
@@ -78,11 +90,12 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
     assert has_element?(view, "#session-controls #session-stop")
     refute has_element?(view, "#session-control-park")
-    refute has_element?(view, "#session-message-form")
+    assert has_element?(view, "#session-message-form")
 
     assert view |> element("#session-unavailable") |> render() =~
-             "Answer on the card (No card is open.) · Continue (Only after a usage limit.) · " <>
-               "Send message (The agent is working. A message now interrupts it.)"
+             "Answer on the card (No card is open.) · Continue (Only after a usage limit.)"
+
+    refute has_element?(view, "#session-unavailable", "Send message")
   end
 
   test "a usage limit puts Continue in the next-step panel; Answer moves to the controls", %{
@@ -100,11 +113,8 @@ defmodule ForemanWeb.SessionControlsLiveTest do
 
     assert has_element?(view, "#session-controls #session-control-answer")
 
-    assert has_element?(
-             view,
-             "#session-unavailable",
-             "Send message (Use Continue at a usage limit.)"
-           )
+    assert has_element?(view, "#session-message-form")
+    refute has_element?(view, "#session-unavailable", "Send message")
   end
 
   test "a permission prompt puts Focus terminal in the panel", %{conn: conn} do
@@ -238,7 +248,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
   end
 
   test "Continue's result stays until the session changes", %{conn: conn} do
-    tmux("%5")
+    tmux("%5", [], "pi")
     row = in_state(%{name: "page-build", pane_id: "%5"}, [:usage_limit])
     view = open(conn, row)
     view |> element("#session-control-continue") |> render_click()
@@ -263,7 +273,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
            )
   end
 
-  test "Send message types the line, and an empty one asks for text", %{conn: conn} do
+  test "Send message queues the line, and an empty one asks for text", %{conn: conn} do
     tmux("%5")
 
     row =
@@ -278,9 +288,10 @@ defmodule ForemanWeb.SessionControlsLiveTest do
     assert has_element?(view, "#session-message-form", "Enter a message.")
 
     view |> form("#session-message-form", message: %{text: "Check the build"}) |> render_submit()
-    assert has_element?(view, "#session-result", "Sent to epic.")
+    assert has_element?(view, "[id^='session-message-waiting-']", "Waiting to send: epic")
     refute has_element?(view, "#session-message-form input[value='Check the build']")
-    assert_received {:tmux, [_, _, _, "send-keys", "-t", "%5", "-l", "--", "Check the build"]}
+    refute_received {:tmux, [_, _, _, "send-keys" | _]}
+    assert %{state: "waiting", text: "Check the build"} = Foreman.SessionMessages.latest(row.id)
   end
 
   test "tmux does not answer: the panel says so and Try again now reads again", %{conn: conn} do
@@ -294,7 +305,7 @@ defmodule ForemanWeb.SessionControlsLiveTest do
              "#session-next-step #session-control-retry[phx-disable-with='Trying…']"
            )
 
-    assert has_element?(view, "#session-state-second", "not checked since")
+    assert has_element?(view, "#session-state-second", "The board cannot read this pane now.")
     refute has_element?(view, "#session-stop")
 
     assert has_element?(

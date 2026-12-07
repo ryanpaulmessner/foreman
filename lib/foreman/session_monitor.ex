@@ -5,12 +5,12 @@ defmodule Foreman.SessionMonitor do
 
   def init(opts) do
     send(self(), :poll)
-    {:ok, opts}
+    {:ok, %{opts: opts, history: %{}}}
   end
 
-  def handle_info(:poll, opts) do
-    Foreman.Sessions.reconcile(opts)
+  def handle_info(:poll, %{opts: opts, history: history} = state) do
+    history = Foreman.Sessions.reconcile(history, opts)
     Process.send_after(self(), :poll, 3_000)
-    {:noreply, opts}
+    {:noreply, %{state | history: history}}
   end
 end

@@ -173,16 +173,16 @@ defmodule ForemanWeb.SessionOutputLiveTest do
       send(view.pid, :pane_tick)
       render(view)
       refute_receive {:tmux, _}, 100
-      assert has_element?(view, "#session-output-head", "from the last check")
+      assert has_element?(view, "#session-output-head", "Screen from")
     end
   end
 
   describe "dead view" do
     for {reason, line} <- [
-          exit: "when the pane closed",
-          poll: "from the last check",
-          stop: "when you pressed Stop",
-          park: "when the session was parked"
+          exit: "saved when the agent exited",
+          poll: "saved 0 s before the session ended",
+          stop: "saved when you pressed Stop",
+          park: "saved when the session was parked"
         ] do
       test "saved at #{reason}: head line and output", %{conn: conn} do
         tmux(fn _ -> flunk("a dead session is never read") end)
@@ -197,7 +197,7 @@ defmodule ForemanWeb.SessionOutputLiveTest do
           Foreman.AgentSessions.fire(row, if(unquote(reason) == :park, do: :park, else: :stop))
 
         {:ok, view, _} = live(conn, "/sessions/#{row.id}?tab=output")
-        assert has_element?(view, "#session-output-head", "Saved")
+        assert has_element?(view, "#session-output-head", "Screen from")
         assert has_element?(view, "#session-output-head", unquote(line))
         assert has_element?(view, "#session-output-head time[title]")
         assert has_element?(view, "#session-output-body .bb-term-fg-2", "last words")

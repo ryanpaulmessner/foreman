@@ -1,0 +1,69 @@
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude[0m [1mCode[0m [38;5;246mv2.1.335
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mFable[39m [38;5;246m5.2[39m [38;5;246m·[39m [38;5;246mClaude[39m [38;5;246mUltra
+[38;5;174m ▝▝[39m   [38;5;174m▝▝[39m   [38;5;246m/private/tmp/box-reader/claude-r3
+
+[38;5;220m⚠[39m [38;5;220mYour[39m [38;5;220mlogin[39m [38;5;220mexpires[39m [38;5;220min[39m [38;5;220m1[39m [38;5;220mday[38;5;246m ·[39m [38;5;246mrun[39m [38;5;246m/login[39m [38;5;246mto[39m [38;5;246mrenew
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ Check item 001 before sending the next note. Check item 002 before sending the next note. Check item 003 before
+  sending the next note. Check item 004 before sending the next note. Check item 005 before sending the next note.      
+  Check item 006 before sending the next note. Check item 007 before sending the next note. Check item 008 before       
+  sending the next note. Check item 009 before sending the next note. Check item 010 before sending the next note.      
+  Check item 011 before sending the next note. Check item 012 before sending the next note. Check item 013 before       
+  sending the next note. Check item 014 before sending the next note. Check item 015 before sending the next note.      
+  Check item 016 before sending the next note. Check item 017 before sending the next note. Check item 018 before       
+  sending the next note. Check item 019 before sending the next note. Check item 020 before sending the next note.      
+  Check item 021 before sending the next note. Check item 022 before sending the next note. Check item 023 before       
+  sending the next note. Check item 024 before sending the next note. Check item 025 before sending the next note.      
+  Check item 026 before sending the next note. Check item 027 before sending the next note. Check item 028 before       
+  sending the next note. Check item 029 before sending the next note. Check item 030 before sending the next note.      
+  Check item 031 before sending the next note. Check item 032 before sending the next note. Check item 033 before       
+  sending the next note. Check item 034 before sending the next note. Check item 035 before sending the next note.      
+  Check item 036 before sending the next note. Check item 037 before sending the next note. Check item 038 before       
+  sending the next note. Check item 039 before sending the next note. Check item 040 before sending the next note.      
+  Check item 041 before sending the next note. Check item 042 before sending the next note. Check item                  
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;220m⏵⏵[39m [38;5;220mauto[39m [38;5;220mmode[39m [38;5;220mon[38;5;246m (shift+tab[39m [38;5;246mto[39m [38;5;246mcycle)[39m                                                                                
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

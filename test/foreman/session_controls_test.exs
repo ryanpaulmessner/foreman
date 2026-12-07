@@ -27,7 +27,7 @@ defmodule Foreman.SessionControlsTest do
       assert on?(c, :focus) and on?(c, :stop)
       assert off(c, :answer) == "No card is open."
       assert off(c, :continue) == "Only after a usage limit."
-      assert off(c, :message) == "The agent is working. A message now interrupts it."
+      assert on?(c, :message)
     end
 
     test "an idle epic coordinator can take a message and park" do
@@ -52,16 +52,14 @@ defmodule Foreman.SessionControlsTest do
       assert off(c, :continue) == "Only after a usage limit."
     end
 
-    test "a usage limit: Continue, not Send message" do
+    test "a usage limit: Continue, and Send message waits in the queue" do
       c = SessionControls.controls(in_state(%{}, [:usage_limit]), cards: 1)
-      assert on?(c, :continue)
-      assert off(c, :message) == "Use Continue at a usage limit."
+      assert on?(c, :continue) and on?(c, :message)
     end
 
-    test "a permission prompt: no message" do
+    test "a permission prompt: Send message is on; the queue types nothing into the dialog" do
       c = SessionControls.controls(in_state(%{}, [:permission_prompt]))
-      assert off(c, :message) == "Answer the permission prompt in the terminal first."
-      assert on?(c, :focus)
+      assert on?(c, :message) and on?(c, :focus)
     end
 
     test "a dead session offers no live control (R3)" do
@@ -134,7 +132,14 @@ defmodule Foreman.SessionControlsTest do
       panes = listing([{"%4", "epic", "", dir}, {"%5", "epic", "", dir}])
 
       assert SessionControls.run(row, :stop, %{}, runner: runner(panes)) == :ok
-      assert %{state: "ended", ended_at: %DateTime{}} = AgentSessions.get(row.id)
+
+      assert %{
+               state: "ended",
+               ended_at: %DateTime{},
+               end_reason: "stopped",
+               ended_from: "working"
+             } = AgentSessions.get(row.id)
+
       assert %{reason: "stop", output: "last output\n"} = SessionCaptures.get(row.id)
 
       writes = Enum.filter(calls(), &("kill-pane" in &1 or "send-keys" in &1))
@@ -170,7 +175,9 @@ defmodule Foreman.SessionControlsTest do
       assert SessionControls.run(row, :park, %{}, runner: runner(panes, ["kill-pane"])) ==
                {:error, :tmux_unavailable}
 
-      assert %{state: "working", ended_at: nil} = AgentSessions.get(row.id)
+      assert %{state: "working", ended_at: nil, end_reason: nil, ended_from: nil} =
+               AgentSessions.get(row.id)
+
       assert SessionCaptures.get(row.id) == nil
     end
 
@@ -189,7 +196,10 @@ defmodule Foreman.SessionControlsTest do
 
       panes = listing([{"%5", "epic", "", dir}])
       assert SessionControls.run(row, :park, %{}, runner: runner(panes)) == :ok
-      assert %{state: "parked"} = AgentSessions.get(row.id)
+
+      assert %{state: "parked", end_reason: "parked", ended_from: "working"} =
+               AgentSessions.get(row.id)
+
       assert %{reason: "park"} = SessionCaptures.get(row.id)
     end
 
@@ -291,7 +301,7 @@ defmodule Foreman.SessionControlsTest do
       on_exit(fn -> File.rm_rf(dir) end)
 
       reader = fn name ->
-        "printf '───\\n❯ \\n───\\n'; read line; printf '%s' \"$line\" > #{dir}/#{name}.txt; tmux wait-for -S #{name}-#{socket}; sleep 30"
+        "exec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} #{dir}/#{name}.txt #{socket} ready-#{name} #{name}-#{socket}"
       end
 
       tmux = fn args -> System.cmd("tmux", ["-L", socket, "-f", "/dev/null" | args]) end
@@ -307,6 +317,8 @@ defmodule Foreman.SessionControlsTest do
           ~w(split-window -d -t proj:epic -P -F #{"\#{pane_id}"} -c #{dir}) ++ [reader.("build")]
         )
 
+      {_, 0} = tmux.(["wait-for", "ready-coord"])
+      {_, 0} = tmux.(["wait-for", "ready-build"])
       Application.put_env(:foreman, :external_tmux_socket, socket)
       on_exit(fn -> Application.delete_env(:foreman, :external_tmux_socket) end)
 
@@ -352,7 +364,7 @@ defmodule Foreman.SessionControlsTest do
       refute File.exists?(Path.join(ctx.dir, "coord.txt"))
     end
 
-    test "Send message types the line into the session's own pane", ctx do
+    test "Send message queues the line; the queue types it into the session's own pane", ctx do
       assert SessionControls.run(
                ctx.coordinator,
                :message,
@@ -360,6 +372,9 @@ defmodule Foreman.SessionControlsTest do
                opts()
              ) == :ok
 
+      refute File.exists?(Path.join(ctx.dir, "coord.txt"))
+      assert %{state: "waiting"} = Foreman.SessionMessages.latest(ctx.coordinator.id)
+      Foreman.QueuedNotes.run(opts())
       {_, 0} = ctx.tmux.(["wait-for", "coord-#{ctx.socket}"])
       assert File.read!(Path.join(ctx.dir, "coord.txt")) == "Check the build"
       refute File.exists?(Path.join(ctx.dir, "build.txt"))

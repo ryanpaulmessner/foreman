@@ -3,6 +3,13 @@ defmodule ForemanWeb.SessionLiveTest do
   import Phoenix.LiveViewTest
   import Foreman.AgentSessionFixtures
 
+  setup do
+    old = Application.get_env(:foreman, :pane_capture_runner)
+    Application.put_env(:foreman, :pane_capture_runner, fn _, _, _ -> {"screen", 0} end)
+    on_exit(fn -> Application.put_env(:foreman, :pane_capture_runner, old) end)
+    :ok
+  end
+
   test "usage limit offers the configured fallback beside Continue, but no pair and shared Claude limits do not",
        %{conn: conn} do
     for {name, harness, kind, model, fallback} <- [
@@ -98,6 +105,28 @@ defmodule ForemanWeb.SessionLiveTest do
       conversation_id: id,
       workdir: root
     )
+  end
+
+  for signal <- [nil, "activity", "title", "rule", "report", "screen"] do
+    test "output age is shown only for activity evidence: #{inspect(signal)}", %{conn: conn} do
+      row = agent_session(name: "evidence", kind: "epic_coordinator")
+      {:ok, row, _} = Foreman.AgentSessions.fire(row, :output_changed)
+
+      row
+      |> Ecto.Changeset.change(
+        status_signal: unquote(signal),
+        output_at: DateTime.add(DateTime.utc_now(), -120)
+      )
+      |> Foreman.Repo.update!()
+
+      {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+
+      if unquote(signal) in [nil, "activity"] do
+        assert has_element?(view, "#session-state-second", "output")
+      else
+        refute has_element?(view, "#session-state-second", "output")
+      end
+    end
   end
 
   test "working session opens Recent output and Details keeps the attach command", %{conn: conn} do

@@ -38,11 +38,15 @@ defmodule ForemanWeb.OpenCard do
   attr :close, :string, default: nil, doc: "the Close card event; no button when nil"
   attr :error, :map, default: nil, doc: "the error line of a failed action (ForemanWeb.CardLines)"
 
+  slot :actions
+
   def card(assigns) do
     request = assigns.request
 
     assigns =
       assign(assigns,
+        footer:
+          Map.put(assigns.footer, :question, Foreman.QueuedNotes.question_for_request(request.id)),
         title: Foreman.RequestHeader.title(request),
         source: Foreman.RequestSource.view(request),
         context: Foreman.CardContext.parse(request.facts["text"]),
@@ -66,6 +70,9 @@ defmodule ForemanWeb.OpenCard do
             <span class="bb-qhead-time">
               <ForemanWeb.TicketDetail.timestamp at={@request.inserted_at} />
             </span>
+            <%= if @request.facts["source"] != "rule" do %>
+              {render_slot(@actions)}
+            <% end %>
             <button
               :if={@close}
               id={@prefix <> "card-close-" <> @request.id}
@@ -431,8 +438,12 @@ defmodule ForemanWeb.OpenCard do
           phx-disable-with="Opening…"
           variant={if(@inline || @chat? || @limit?, do: "outline", else: "solid")}
         >
-          <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open session
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" />
+          {if @request.facts["source"] == "rule", do: "Focus terminal", else: "Open session"}
         </Button.button>
+        <%= if @request.facts["source"] == "rule" do %>
+          {render_slot(@actions)}
+        <% end %>
         <Button.button
           :if={@limit?}
           id={@prefix <> "continue-" <> @request.id}
@@ -566,11 +577,39 @@ defmodule ForemanWeb.OpenCard do
   attr :row_id, :string, default: nil
   slot :inner_block, required: true
 
+  defp footer(%{request: %{facts: %{"source" => "rule"}}} = assigns) do
+    ~H"""
+    <div id={@prefix <> "card-footer-" <> @request.id} class="bb-qfoot">
+      <input type="hidden" name="card_id" value={@request.id} />
+      <ForemanWeb.CardLines.error_line :if={@error} error={@error} />
+      <div class="bb-qrow">
+        {render_slot(@inner_block)}
+        <button
+          :if={Foreman.Requests.withdrawable?(@request)}
+          id={@prefix <> "card-withdraw-" <> @request.id}
+          type="submit"
+          name="action"
+          value="withdraw"
+          class="bb-tbtn"
+          phx-disable-with="Withdrawing…"
+        >
+          <.icon name="hero-archive-box" class="size-3.5" /> Withdraw
+        </button>
+      </div>
+    </div>
+    """
+  end
+
   defp footer(assigns) do
     assigns =
       assign(assigns,
         id: assigns.request.id,
         empty: String.trim(assigns.footer.text) == "",
+        question_open:
+          match?(
+            %{state: state} when state in ["waiting", "typing", "entered"],
+            assigns.footer.question
+          ),
         withdraw: Foreman.Requests.withdrawable?(assigns.request)
       )
 
@@ -598,9 +637,9 @@ defmodule ForemanWeb.OpenCard do
           type="submit"
           name="action"
           value="ask"
-          disabled={@empty}
+          disabled={@empty or @question_open}
           data-needs-text
-          phx-mounted={JS.ignore_attributes(["disabled"])}
+          data-send-held={to_string(@question_open)}
           phx-disable-with="Sending…"
           title={
             if(@source.state == :live, do: "Goes to #{@source.name}. The reply shows on this card.")
@@ -674,6 +713,12 @@ defmodule ForemanWeb.OpenCard do
       assign(assigns, :copy, "[card question #{assigns.request.id}] #{assigns.footer.text}")
 
     ~H"""
+    <ForemanWeb.CardQuestionLine.line
+      :if={@footer.question && (@footer.ask == :idle or @footer.reason == :question_waiting)}
+      note={@footer.question}
+      prefix={@prefix}
+      event={@event}
+    />
     <div :if={@footer.ask != :idle} class="space-y-2">
       <p
         :if={@footer.ask == :copy}
@@ -690,12 +735,17 @@ defmodule ForemanWeb.OpenCard do
         :if={@footer.ask == :failed}
         id={@prefix <> "card-question-unavailable-" <> @request.id}
         kind={:error}
-        retry={JS.push(@event, value: %{id: @request.id, action: "ask", text: @footer.text})}
+        retry={
+          if(@footer.reason != :question_waiting,
+            do: JS.push(@event, value: %{id: @request.id, action: "ask", text: @footer.text})
+          )
+        }
         retry_id={@prefix <> "card-question-retry-" <> @request.id}
       >
         {question_error(@footer.reason)}
       </ForemanWeb.StatusLine.status_line>
       <ForemanWeb.CopyField.copy_field
+        :if={@footer.reason != :question_waiting}
         id={@prefix <> "card-question-copy-" <> @request.id}
         value={@copy}
         label="Question to copy"
@@ -773,6 +823,9 @@ defmodule ForemanWeb.OpenCard do
 
   defp markdown(text, request, repos),
     do: Phoenix.HTML.raw(Foreman.CardText.render(text, request.repo_key, repos))
+
+  defp question_error(:question_waiting),
+    do: "A question is already waiting to send. Cancel it before asking another."
 
   defp question_error(:window_gone),
     do: "The question was not sent. The session window is closed."

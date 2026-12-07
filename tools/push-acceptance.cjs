@@ -1,14 +1,16 @@
 // Requires the isolated tools/push-acceptance.exs server and inherited FOREMAN_TOKEN_FILE.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
+const {execFileSync, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const out = 'docs/acceptance/fm-push';
 const env = {...process.env, FOREMAN_URL: 'http://127.0.0.1:4773', FOREMAN_ACTOR: 'pi', FOREMAN_SESSION: 'fm-push'};
 const transcript = [];
-function cli(args) {
-  const output = execFileSync('./foreman', args, {env, encoding: 'utf8'}).trim();
-  transcript.push({args, output, exit: 0});
+function cli(args, expected = 0) {
+  const result = spawnSync('./foreman', args, {env, encoding: 'utf8'});
+  assert.equal(result.status, expected, result.stderr);
+  const output = result.stdout.trim();
+  transcript.push({args, output, exit: result.status});
   fs.writeFileSync(`${out}/transcript.json`, JSON.stringify(transcript, null, 2) + '\n');
   return output;
 }
@@ -21,7 +23,7 @@ function remote(branch) {
   fs.mkdirSync(out, {recursive: true});
   const sha = execFileSync('git', ['-C', '/tmp/fm-push-scratch', 'rev-parse', 'main'], {encoding: 'utf8'}).trim();
   const branch = `acceptance/fm-push-${Date.now()}`;
-  const ask = (ticket, target) => cli(['ask', 'push', ticket, '--project', 'scratch', '--worktree', '/tmp/fm-push-scratch', '--branch', 'main', '--sha', sha, '--remote-branch', target]);
+  const ask = (ticket, target, expected = 0) => cli(['ask', 'push', ticket, '--project', 'scratch', '--worktree', '/tmp/fm-push-scratch', '--branch', 'main', '--sha', sha, '--remote-branch', target], expected);
   const browser = await chromium.launch({headless: true, ignoreDefaultArgs: ['--hide-scrollbars']});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
@@ -53,7 +55,7 @@ function remote(branch) {
     await page.locator(`#submit-approve-${defaultId}`).click();
     assert.equal(JSON.parse(cli(['wait', defaultId, '--timeout', '60'])).state, 'done');
     assert.equal(remote('main').sha, sha);
-    assert.match(ask('push-e.1', 'main'), /epic_default_branch/);
+    assert.match(ask('push-e.1', 'main', 4), /epic_default_branch/);
     await page.locator('#recent-outcomes summary').click();
     await page.screenshot({path: `${out}/outcomes.png`, fullPage: true, animations: 'disabled'});
     assert.deepEqual(errors, []);

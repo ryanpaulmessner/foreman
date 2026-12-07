@@ -12,6 +12,8 @@ defmodule ForemanWeb.RequestCount do
     {:cont,
      socket
      |> ForemanWeb.RequestDrawer.mount()
+     |> ForemanWeb.Panels.mount()
+     |> ForemanWeb.Keys.mount()
      |> refresh()
      |> attach_hook(:request_count_params, :handle_params, fn _, _, socket ->
        {:cont, refresh(socket)}
@@ -19,7 +21,10 @@ defmodule ForemanWeb.RequestCount do
      |> attach_hook(:request_count, :handle_info, &handle_info/2)
      |> attach_hook(:notification_sync, :handle_event, fn
        "notification_sync", _, socket ->
-         {:halt, %{requests: notification_requests(Foreman.Requests.pending())}, socket}
+         {:halt, %{requests: notification_requests(Foreman.Requests.pending_visible())}, socket}
+
+       "finish_sync", _, socket ->
+         {:halt, %{finishes: Foreman.FinishNotifications.browser()}, socket}
 
        _, _, socket ->
          {:cont, socket}
@@ -35,13 +40,14 @@ defmodule ForemanWeb.RequestCount do
   end
 
   defp pending do
-    {:ok, Foreman.Requests.pending()}
+    {:ok, Foreman.Requests.pending_visible()}
   rescue
     e -> if Foreman.Repo.unavailable?(e), do: :error, else: reraise(e, __STACKTRACE__)
   end
 
   defp refresh(socket, pending) do
     count = length(pending)
+    socket = push_finishes(socket)
 
     socket
     |> assign(
@@ -52,9 +58,29 @@ defmodule ForemanWeb.RequestCount do
     |> ForemanWeb.RequestDrawer.refresh(pending)
   end
 
+  # The session finish path (sessions-polish decision 8), beside the card path.
+  defp push_finishes(socket) do
+    push_event(socket, "finish_snapshot", %{finishes: Foreman.FinishNotifications.browser()})
+  rescue
+    e -> if Foreman.Repo.unavailable?(e), do: socket, else: reraise(e, __STACKTRACE__)
+  end
+
   defp notification_requests(pending) do
+    wakes = Foreman.Snoozes.latest_wakes(Enum.map(pending, & &1.id))
+
     Enum.map(pending, fn request ->
-      %{id: request.id, kind: request.kind, ticket: request.bead_id}
+      notification = %{id: request.id, kind: request.kind, ticket: request.bead_id}
+
+      case wakes[request.id] do
+        nil ->
+          notification
+
+        wake ->
+          Map.merge(notification, %{
+            id: "#{request.id}:snooze:#{wake.id}",
+            title: Foreman.Snoozes.wake_title(request)
+          })
+      end
     end)
   end
 

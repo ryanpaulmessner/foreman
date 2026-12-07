@@ -5,9 +5,16 @@ defmodule Foreman.AgentCommands do
 
   # A session capture is an idempotent upsert of up to 1 MB of pane text: it keeps no receipt.
   def execute(request) do
-    if request["action"] in ["show", "ls", "wait", "session_capture"],
-      do: command(request),
-      else: write(request)
+    if request["action"] in [
+         "show",
+         "ls",
+         "wait",
+         "session_capture",
+         "session_explain",
+         "send_status"
+       ],
+       do: command(request),
+       else: write(request)
   end
 
   defp write(%{"request_id" => id} = request) do
@@ -28,8 +35,9 @@ defmodule Foreman.AgentCommands do
                 nil ->
                   {status, body} = command(request)
 
-                  if request["action"] in ["coordinator", "coordinator_note"] and status != 200,
-                    do: Repo.rollback({status, body})
+                  if request["action"] in ["coordinator", "coordinator_note", "session_report"] and
+                       status != 200,
+                     do: Repo.rollback({status, body})
 
                   if status not in [404, 503] do
                     Repo.insert_all("agent_receipts", [
@@ -100,6 +108,40 @@ defmodule Foreman.AgentCommands do
            message:
              "Supply a session name and a note. The full message must be at most 2000 bytes."
          }}
+    end
+  end
+
+  defp command(%{"action" => "send"} = request) do
+    case Foreman.SessionSends.send(request) do
+      {:ok, body} -> {200, body}
+      {:error, refusal} -> {422, refusal}
+    end
+  end
+
+  defp command(%{"action" => "send_status"} = request) do
+    case Foreman.SessionSends.status(request["note_id"]) do
+      {:ok, body} -> {200, body}
+      {:error, refusal} -> {404, refusal}
+    end
+  end
+
+  defp command(%{"action" => "session_explain"} = request) do
+    case Foreman.SessionExplain.read(request["name"]) do
+      {:ok, result} -> {200, result}
+      {:error, reason} -> {422, %{error: reason}}
+    end
+  end
+
+  defp command(%{"action" => "session_report"} = request) do
+    case Foreman.SessionReport.accept(request) do
+      {:ok, body} ->
+        {200, body}
+
+      {:error, :unknown_session} ->
+        {422, %{error: "unknown_session", message: "No live session has this registered name."}}
+
+      {:error, reason} ->
+        {422, %{error: reason}}
     end
   end
 

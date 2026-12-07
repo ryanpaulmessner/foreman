@@ -2,6 +2,8 @@ defmodule ForemanWeb.Layouts do
   use ForemanWeb, :html
   embed_templates "layouts/*"
   attr :flash, :map, required: true
+  attr :socket, :any, default: nil
+  attr :panels, :map, default: %{state: :page_only, id: nil}
   attr :current_scope, :map, default: nil
   attr :active, :atom, default: :initiatives
   attr :repos, :list, default: []
@@ -174,6 +176,7 @@ defmodule ForemanWeb.Layouts do
       count={@pending_count}
       streams={@streams}
     />
+    <ForemanWeb.Panels.panel :if={@socket} socket={@socket} panels={@panels} />
     <.flash_group flash={@flash} />
     """
   end

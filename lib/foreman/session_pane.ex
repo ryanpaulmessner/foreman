@@ -39,7 +39,14 @@ defmodule Foreman.SessionPane do
     with {:ok, output} <- run(socket, ["list-panes", "-a", "-F", @format], opts),
          {:ok, pane} <- find(parse(output), row),
          :ok <- owned(pane, row) do
-      {:ok, %{socket: socket, pane: pane.pane, server: server(row), board: board?(row)}}
+      {:ok,
+       %{
+         socket: socket,
+         pane: pane.pane,
+         server: server(row),
+         board: board?(row),
+         harness: row.harness
+       }}
     end
   end
 
@@ -128,12 +135,16 @@ defmodule Foreman.SessionPane do
   end
 
   @doc "Types exactly `continue`, then Enter, into `pane` (fm-3c3.9)."
-  def continue(%{socket: socket, pane: pane}, opts \\ []) do
-    with {:ok, _} <- run(socket, ["send-keys", "-t", pane, "-l", "continue"], opts) do
-      # Claude reads typed text and Enter on separate renders; never coalesce them.
-      Process.sleep(Keyword.get(opts, :key_delay, 150))
-      with {:ok, _} <- run(socket, ["send-keys", "-t", pane, "Enter"], opts), do: :ok
-    end
+  def continue(%{socket: socket, pane: pane} = target, opts \\ []) do
+    Foreman.PaneTyper.type(
+      socket,
+      pane,
+      Map.get(target, :harness, "claude"),
+      "continue",
+      &run(socket, &1, opts),
+      opts
+    )
+    |> Foreman.PaneTyper.legacy_result(opts)
   end
 
   @doc "The card source shape for `pane`: Focus and Send message reach this pane only."

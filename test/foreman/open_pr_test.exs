@@ -290,10 +290,10 @@ defmodule Foreman.OpenPrTest do
              "body" => "Body\n\nExact.\n"
            }
 
-    assert ExUnit.CaptureIO.capture_io(fn ->
+    assert ExUnit.CaptureIO.capture_io(:stderr, fn ->
              assert Foreman.CLI.run(["ask", "open_pr", "s-1", "--body-file", path <> "-absent"]) ==
-                      0
-           end) =~ "warning:"
+                      2
+           end) =~ "error:"
   end
 
   test "preview refuses before any forge call", %{facts: facts} do

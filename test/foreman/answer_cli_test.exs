@@ -32,7 +32,7 @@ defmodule Foreman.AnswerCLITest do
     assert output =~ "#{answer.id} "
     assert output =~ "/answers?id=#{answer.id}"
     assert hd(answer.versions).body == "Saved through HTTP"
-    warning = ExUnit.CaptureIO.capture_io(fn -> CLI.run(["answer"]) end)
+    warning = ExUnit.CaptureIO.capture_io(:stderr, fn -> CLI.run(["answer"]) end)
     assert warning =~ "--body-file"
   end
 

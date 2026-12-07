@@ -19,7 +19,7 @@ foreman ask push <ticket> --project <repo-key> \
 foreman wait <request-id> --timeout 60
 ```
 
-Both commands retain never-fail behavior. Jobs persist only the request ID. Git receives the boot credential through `GH_TOKEN` and the command-scoped `gh auth git-credential` helper. No credential is put in argv, jobs, audit, fixtures, or files. Hooks are disabled for the worker command so repository hooks cannot add local commands or side effects.
+Both commands now use the [named exit codes](bb-cli.md). Read the returned ID and state even when the code is nonzero. Jobs persist only the request ID. Git receives the boot credential through `GH_TOKEN` and the command-scoped `gh auth git-credential` helper. No credential is put in argv, jobs, audit, fixtures, or files. Hooks are disabled for the worker command so repository hooks cannot add local commands or side effects.
 
 ## Live and browser evidence
 

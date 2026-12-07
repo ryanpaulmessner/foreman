@@ -1,0 +1,69 @@
+  106
+  107
+  108
+  109
+  110
+  111
+  112
+  113
+  114
+  115
+  116
+  117
+  118
+  119
+  120
+  121
+  122
+  123
+  124
+  125
+  126
+  127
+  128
+  129
+  130
+  131
+  132
+  133
+  134
+  135
+  136
+  137
+  138
+  139
+  140
+  141
+  142
+  143
+  144
+  145
+  146
+  147
+  148
+  149
+  150
+
+[38;5;246m✻[39m [38;5;246mSautéed for 2s · done[39m [38;5;246m2:28 PM[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ Reply OK only. Do not use tools. Ignore this filler: item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item item item item item item item item item item item item
+  item item item item item item item item item item item item it
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;220m⏵⏵[39m [38;5;220mauto[39m [38;5;220mmode[39m [38;5;220mon[38;5;246m (shift+tab[39m [38;5;246mto[39m [38;5;246mcycle)[39m
+

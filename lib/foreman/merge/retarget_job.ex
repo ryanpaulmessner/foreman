@@ -5,11 +5,11 @@ defmodule Foreman.Merge.RetargetJob do
   @impl true
   def timeout(_), do: :timer.seconds(60)
   @impl true
-  def perform(%Oban.Job{args: %{"action_id" => id}}),
-    do: run(id, Foreman.Forge.adapter())
+  def perform(%Oban.Job{args: %{"action_id" => id} = args}),
+    do: run(id, Foreman.Forge.adapter(), nil, Map.get(args, "attempt", 1))
 
-  def run(id, adapter, opts \\ nil) do
-    case Merge.claim(id, :retarget) do
+  def run(id, adapter, opts \\ nil, attempt \\ 1) do
+    case Merge.claim(id, :retarget, attempt) do
       nil -> :ok
       row -> execute(row, adapter, opts)
     end

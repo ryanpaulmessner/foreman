@@ -26,18 +26,27 @@ defmodule ForemanWeb.SessionsLive do
        grid_rows: %{},
        updated_at: DateTime.utc_now(),
        disclosures: %{},
+       waiting_builds: nil,
        ended: :collapsed,
        waiting: :collapsed,
        note: :collapsed,
        result: nil,
+       note_results: nil,
        note_form: note_form(),
        repos: Foreman.RuntimeState.repos()
      )
      |> stream_configure(:grid_items, dom_id: &"grid-item-#{&1.id}")
      |> stream_configure(:rows, dom_id: &"tree-row-#{&1.id}")
      |> stream_configure(:waiting_rows, dom_id: &"waiting-#{&1.id}")
+     |> stream_configure(:done_rows, dom_id: &"done-#{&1.id}")
+     |> stream_configure(:pinned_rows, dom_id: &"pinned-row-#{&1.id}")
+     |> stream_configure(:snoozed_rows, dom_id: &"snoozed-row-#{&1.id}")
      |> refresh()}
   end
+
+  # `?note=<ids>` keeps a note to all's result list (its queue message ids) over a reload.
+  def handle_params(params, _, socket),
+    do: {:noreply, assign(socket, :note_results, note_results(params["note"]))}
 
   def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, refresh(socket)}
 
@@ -48,6 +57,12 @@ defmodule ForemanWeb.SessionsLive do
 
   def handle_info(:check_connection, socket) do
     socket = cancel_check(socket)
+
+    socket =
+      if socket.assigns.sessions_view == :grid and
+           length(AgentSessions.pinned()) != socket.assigns.pinned_count,
+         do: refresh(socket),
+         else: socket
 
     socket =
       cond do
@@ -91,7 +106,7 @@ defmodule ForemanWeb.SessionsLive do
   def handle_event("collapse", %{"id" => id}, socket) do
     if id in socket.assigns.coordinator_ids do
       current = Map.get(socket.assigns.disclosures, id, :expanded)
-      {next, []} = Foreman.Initiatives.Disclosure.step(current, :toggle, %{})
+      {next, []} = Foreman.SessionDisclosure.step(current, :toggle, %{})
 
       {:noreply,
        socket
@@ -105,9 +120,65 @@ defmodule ForemanWeb.SessionsLive do
 
   def handle_event("restore-collapse", %{"ids" => ids}, socket) when is_list(ids) do
     disclosures =
-      Map.new(Enum.filter(ids, &(&1 in socket.assigns.coordinator_ids)), &{&1, :collapsed})
+      Enum.reduce(
+        Enum.filter(ids, &(&1 in socket.assigns.coordinator_ids)),
+        socket.assigns.disclosures,
+        fn id, acc ->
+          {next, []} = Foreman.SessionDisclosure.step(Map.get(acc, id, :expanded), :restore, %{})
+          Map.put(acc, id, next)
+        end
+      )
 
     {:noreply, socket |> assign(:disclosures, disclosures) |> refresh()}
+  end
+
+  def handle_event(event, %{"id" => id}, socket) when event in ["pin", "unpin"] do
+    result = if event == "pin", do: AgentSessions.pin(id), else: AgentSessions.unpin(id)
+
+    case result do
+      {:ok, _} ->
+        {:noreply, refresh(socket)}
+
+      {:error, _} ->
+        {:noreply, assign(socket, :result, {:error, "Could not change the pin. Try again."})}
+    end
+  end
+
+  def handle_event(event, %{"id" => id}, socket) when event in ["mark-seen", "mark-not-seen"] do
+    result =
+      if event == "mark-seen",
+        do: AgentSessions.mark_seen(id),
+        else: AgentSessions.mark_not_seen(id)
+
+    case result do
+      {:ok, _} ->
+        {:noreply, refresh(socket)}
+
+      {:error, _} ->
+        {:noreply, assign(socket, :result, {:error, "Could not change the mark. Try again."})}
+    end
+  end
+
+  def handle_event("snooze-session", %{"id" => id, "preset" => preset}, socket) do
+    now = DateTime.utc_now()
+
+    choice =
+      Enum.find(Foreman.Snoozes.choices(now, ForemanWeb.SnoozeUI.timezone()), &(&1.key == preset))
+
+    case choice && snooze_session(id, choice.until, now) do
+      {:ok, _} ->
+        {:noreply, socket |> assign(:result, nil) |> refresh()}
+
+      _ ->
+        {:noreply, socket |> assign(:result, {:error, "Not snoozed. Try again."}) |> refresh()}
+    end
+  end
+
+  def handle_event("wake-session", %{"id" => id}, socket) do
+    case Foreman.Snoozes.wake("session", id) do
+      {:ok, _} -> {:noreply, refresh(socket)}
+      _ -> {:noreply, socket |> assign(:result, {:error, "Not woken. Try again."}) |> refresh()}
+    end
   end
 
   def handle_event("focus", %{"id" => id}, socket) do
@@ -137,11 +208,54 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
+  def handle_event("restart-check", %{"id" => id}, socket) do
+    with %{id: batch_id, rows: rows} <- socket.assigns.restart_batch,
+         %{checked: checked} <- Enum.find(rows, &(&1.session.id == id)),
+         {:ok, _} <- Foreman.RestartBatches.check(batch_id, id, !checked) do
+      {:noreply, refresh(socket)}
+    else
+      _ ->
+        {:noreply,
+         socket |> assign(:result, {:error, "Could not change the check."}) |> refresh()}
+    end
+  end
+
+  def handle_event("restart-resume", _, socket) do
+    with %{id: batch_id} <- socket.assigns.restart_batch,
+         {:ok, _} <- Foreman.RestartBatches.resume(batch_id) do
+      Foreman.RestartResume.poke()
+      {:noreply, refresh(socket)}
+    else
+      _ -> {:noreply, refresh(socket)}
+    end
+  end
+
+  def handle_event("restart-dismiss", _, socket) do
+    with %{id: batch_id} <- socket.assigns.restart_batch,
+         {:ok, _} <- Foreman.RestartBatches.dismiss(batch_id) do
+      {:noreply, refresh(socket)}
+    else
+      _ -> {:noreply, refresh(socket)}
+    end
+  end
+
+  # The form follows the box, so clearing it after Send is a change the browser receives.
+  def handle_event("edit-note", %{"note" => %{"text" => text}}, socket),
+    do: {:noreply, assign(socket, :note_form, note_form(text))}
+
   def handle_event("send-note", %{"note" => %{"text" => text}}, socket) do
     case Foreman.CoordinatorNote.send("claude", "board", text, tmux_opts()) do
-      {:ok, %{delivered: delivered, skipped: skipped}} ->
+      {:ok, %{targets: []}} ->
         {:noreply,
-         assign(socket, note_form: note_form(), result: {:note, length(delivered), skipped})}
+         assign(socket, note_form: note_form(), result: {:info, "No coordinators to send to."})}
+
+      {:ok, %{targets: targets}} ->
+        ids = Enum.map_join(targets, ",", & &1.note_id)
+
+        {:noreply,
+         socket
+         |> assign(note_form: note_form(), result: nil)
+         |> push_patch(to: ~p"/sessions?#{[note: ids]}")}
 
       {:error, _} ->
         {:noreply,
@@ -308,30 +422,61 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
-  defp skipped_lines(skipped) do
-    skipped
-    |> Enum.group_by(fn item ->
-      case item.reason do
-        reason when reason in ["session_ended", "window_gone", "not_registered"] ->
-          "the pane is closed."
+  @note_rows %{
+    "sent" => {"Sent", "bg-success"},
+    "waiting" => {"Waiting to send (working)", "bg-info"},
+    "expired" => {"Not sent: still busy after 10 min", "bg-warning"},
+    "ended" => {"Not sent: ended", "bg-foreground-softer"},
+    "not_entered" =>
+      {"Not sent: its prompt had other text. The note is in its prompt box without Enter.",
+       "bg-warning"},
+    "failed_while_typing" =>
+      {"The note may not have been sent. The board stopped while typing it.", "bg-warning"},
+    "cancelled" => {"Not sent: cancelled", "bg-foreground-softer"}
+  }
 
-        "prompt_busy" ->
-          "the agent is busy."
+  defp note_row(state), do: Map.fetch!(@note_rows, state)
 
-        "already_delivered" ->
-          "the pane already received the note."
+  defp refresh_note_results(%{assigns: %{note_results: nil}} = socket), do: socket
 
-        _ ->
-          "the terminal could not receive the note."
-      end
-    end)
-    |> Enum.sort()
-    |> Enum.map(fn {reason, items} ->
-      "Not sent to #{Enum.map_join(items, ", ", & &1.name)}: #{reason}"
-    end)
+  defp refresh_note_results(%{assigns: %{note_results: results}} = socket),
+    do:
+      assign(
+        socket,
+        :note_results,
+        Foreman.CoordinatorNote.results(Enum.map(results.targets, & &1.note_id))
+      )
+
+  @max_note_ids 500
+
+  defp note_results(ids) when is_binary(ids) do
+    ids =
+      ids
+      |> String.split(",", trim: true)
+      |> Enum.take(@max_note_ids)
+      |> Enum.flat_map(fn id ->
+        case Integer.parse(id) do
+          {id, ""} -> [id]
+          _ -> []
+        end
+      end)
+
+    case ids != [] && Foreman.CoordinatorNote.results(ids) do
+      %{targets: [_ | _]} = results -> results
+      _ -> nil
+    end
   end
 
+  defp note_results(_), do: nil
+
   defp tmux_opts, do: Application.get_env(:foreman, :session_tree_tmux, [])
+
+  defp snooze_session(id, until, now) do
+    Foreman.Snoozes.put("session", id, until, now: now)
+  rescue
+    e ->
+      if Repo.unavailable?(e), do: {:error, :database}, else: reraise(e, __STACKTRACE__)
+  end
 
   defp note_form(text \\ "") do
     {%{text: text}, %{text: :string}} |> Ecto.Changeset.change() |> to_form(as: :note)
@@ -374,18 +519,65 @@ defmodule ForemanWeb.SessionsLive do
     |> refresh()
   end
 
-  defp refresh(socket) do
-    entries =
-      Repo.all(AgentSession)
-      |> Enum.map(fn row ->
-        %{
-          row: row,
-          facts: AgentSessions.label_facts(row),
-          cards: AgentSessions.open_cards(row.id)
-        }
-      end)
+  @doc "The sessions the tree draws, in its order, as `{id, done?}`: the `n` key's Done order."
+  def page_order do
+    tree = SessionTree.build(entries(false), visible_card_ids: visible_card_ids())
+    for item <- tree.rows, not item.group, do: {item.id, item.view.label == "Done"}
+  end
 
-    tree = SessionTree.build(entries, show_ended: socket.assigns.ended == :expanded)
+  defp entries(unreadable?, untils \\ Foreman.Snoozes.session_untils()) do
+    Repo.all(AgentSession)
+    |> Enum.map(fn row ->
+      %{
+        row: row,
+        facts:
+          Map.put(
+            AgentSessions.label_facts(row, session_untils: untils),
+            :pane_unreadable,
+            unreadable?
+          ),
+        cards: AgentSessions.open_cards(row.id)
+      }
+    end)
+  end
+
+  defp visible_card_ids, do: MapSet.new(Foreman.Requests.pending_visible(), & &1.id)
+
+  defp refresh(socket) do
+    socket = refresh_note_results(socket)
+    pinned = AgentSessions.pinned()
+    untils = Foreman.Snoozes.session_untils()
+    entries = entries(socket.assigns.connection == :tmux_error, untils)
+
+    tree =
+      SessionTree.build(entries,
+        show_ended: socket.assigns.ended == :expanded,
+        visible_card_ids: visible_card_ids()
+      )
+
+    waiting_builds = MapSet.new(tree.waiting, & &1.id)
+    previous = socket.assigns.waiting_builds || waiting_builds
+    newly_waiting = MapSet.difference(waiting_builds, previous)
+
+    socket =
+      tree.rows
+      |> Enum.reject(& &1.group)
+      |> Enum.filter(&(&1.row.kind == "build" and MapSet.member?(newly_waiting, &1.id)))
+      |> Enum.flat_map(& &1.ancestors)
+      |> Enum.uniq()
+      |> Enum.reduce(socket, fn id, acc ->
+        {next, []} =
+          Foreman.SessionDisclosure.step(
+            Map.get(acc.assigns.disclosures, id, :expanded),
+            :waiting,
+            %{}
+          )
+
+        acc
+        |> assign(:disclosures, Map.put(acc.assigns.disclosures, id, next))
+        |> push_event("save-collapse", %{id: id, collapsed: false})
+      end)
+      |> assign(:waiting_builds, waiting_builds)
 
     rows =
       Enum.map(tree.rows, fn item ->
@@ -399,6 +591,7 @@ defmodule ForemanWeb.SessionsLive do
                   &(Map.get(socket.assigns.disclosures, &1) == :collapsed)
                 ),
               collapsed: Map.get(socket.assigns.disclosures, item.id) == :collapsed,
+              build_counts: build_counts(tree.rows, item.id),
               children_live:
                 Enum.any?(entries, &(&1.row.parent_id == item.id and is_nil(&1.row.ended_at)))
             })
@@ -418,9 +611,12 @@ defmodule ForemanWeb.SessionsLive do
       end
 
     grid_rows = rows |> Enum.reject(& &1.group) |> Map.new(&{&1.id, &1.row})
+    snoozed_ids = MapSet.new(tree.snoozed, & &1.id)
+    shown_pins = Enum.reject(pinned, &MapSet.member?(snoozed_ids, &1.id))
 
     socket
     |> assign(
+      restart_batch: Foreman.RestartBatches.current(),
       grid_rows: grid_rows,
       grid_read_at: Map.take(socket.assigns.grid_read_at, Map.keys(grid_rows)),
       grid_hashes: Map.take(socket.assigns.grid_hashes, Map.keys(grid_rows)),
@@ -431,18 +627,55 @@ defmodule ForemanWeb.SessionsLive do
         {%{ended: socket.assigns.ended == :expanded}, %{ended: :boolean}}
         |> Ecto.Changeset.change()
         |> to_form(as: :filter),
+      pinned_count: length(pinned),
+      pinned_shown: length(shown_pins),
+      snoozed_count: length(tree.snoozed),
       ended_count: tree.ended_count,
       waiting_count: length(tree.waiting),
+      done_count: Enum.count(rows, &(not &1.group and &1.view.label == "Done")),
       coordinator_ids: entries |> Enum.reject(&(&1.row.kind == "build")) |> Enum.map(& &1.row.id)
+    )
+    |> stream(
+      :pinned_rows,
+      Enum.map(shown_pins, fn row ->
+        %{
+          id: row.id,
+          row: row,
+          view:
+            row
+            |> AgentSessions.label_facts(session_untils: untils)
+            |> Map.put(:pane_unreadable, socket.assigns.connection == :tmux_error)
+            |> SessionState.view(),
+          children_live: false,
+          coordinator: if(row.kind == "build", do: AgentSessions.coordinator(row)),
+          title: Foreman.SessionHistory.title(row)
+        }
+      end),
+      reset: true
     )
     |> stream(:grid_items, grid, reset: true)
     |> stream(:rows, rows, reset: true)
     |> stream(:waiting_rows, tree.waiting, reset: true)
+    |> stream(:snoozed_rows, tree.snoozed, reset: true)
+    |> stream(:done_rows, Enum.filter(rows, &(not &1.group and &1.view.label == "Done")),
+      reset: true
+    )
+  end
+
+  defp build_counts(rows, parent) do
+    builds =
+      Enum.filter(rows, &(not &1.group and &1.row.kind == "build" and &1.row.parent_id == parent))
+
+    waiting = Enum.count(builds, &(&1.view.label == "Waiting on you"))
+    done = Enum.count(builds, &(&1.view.label == "Done"))
+    if waiting + done > 0, do: "#{waiting} waiting · #{done} done"
   end
 
   def render(assigns) do
     ~H"""
     <Layouts.app
+      socket={@socket}
+      panels={@panels}
       flash={@flash}
       active={:sessions}
       repos={@repos}
@@ -510,10 +743,12 @@ defmodule ForemanWeb.SessionsLive do
           phx-disconnected={JS.set_attribute({"inert", ""})}
           phx-connected={JS.remove_attribute("inert")}
         >
+          <ForemanWeb.RestartBanner.banner :if={@restart_batch} batch={@restart_batch} />
           <.form
             :if={@note == :expanded}
             for={@note_form}
             id="coordinator-note-form"
+            phx-change="edit-note"
             phx-submit="send-note"
             class="bb-panel mb-3 flex items-end gap-3"
           >
@@ -533,19 +768,61 @@ defmodule ForemanWeb.SessionsLive do
               Send note
             </button>
           </.form>
-          <%= case @result do %>
-            <% {:note, count, skipped} -> %>
-              <ForemanWeb.StatusLine.status_line id="note-result" kind={:success} class="mb-3">
-                Sent to {count} {if count == 1, do: "coordinator", else: "coordinators"}.
-              </ForemanWeb.StatusLine.status_line>
-              <ForemanWeb.StatusLine.status_line
-                :if={skipped != []}
-                id="note-skipped"
-                kind={:info}
-                class="mb-3"
+          <section
+            :if={@note_results}
+            id="note-results"
+            class="bb-panel mb-3"
+            aria-labelledby="note-results-title"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <h2 id="note-results-title" class="text-sm font-semibold">
+                Note to all coordinators
+              </h2>
+              <.link
+                id="note-results-close"
+                patch={~p"/sessions"}
+                class="bb-iconbtn"
+                title="Close note results"
+                aria-label="Close note results"
               >
-                <p :for={line <- skipped_lines(skipped)}>{line}</p>
-              </ForemanWeb.StatusLine.status_line>
+                <.icon name="hero-x-mark" class="size-4" />
+              </.link>
+            </div>
+            <p
+              id="note-results-text"
+              class="mt-0.5 truncate text-xs text-foreground-softer"
+              title={@note_results.text}
+            >
+              {@note_results.text}
+            </p>
+            <ul class="mt-2 flex flex-col gap-1.5">
+              <li
+                :for={target <- @note_results.targets}
+                id={"note-target-#{target.session_id}"}
+                data-state={target.state}
+                class="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] items-baseline gap-x-3 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]"
+              >
+                <span class="flex min-w-0 items-center">
+                  <span
+                    class={["bb-session-dot shrink-0", elem(note_row(target.state), 1)]}
+                    aria-hidden="true"
+                  >
+                  </span>
+                  <span class="truncate font-mono text-xs" title={target.name}>{target.name}</span>
+                </span>
+                <span class="min-w-0">
+                  {elem(note_row(target.state), 0)}
+                  <span
+                    :if={target.at && target.state in ["sent", "expired"]}
+                    class="ml-1 text-xs text-foreground-softer"
+                  >
+                    <ForemanWeb.TicketDetail.timestamp at={target.at} />
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
+          <%= case @result do %>
             <% {kind, text} -> %>
               <ForemanWeb.StatusLine.status_line id="sessions-result" kind={kind} class="mb-3">
                 {text}
@@ -569,6 +846,110 @@ defmodule ForemanWeb.SessionsLive do
               {if view == :tree, do: "Tree", else: "Grid"}
             </button>
           </div>
+          <section :if={@pinned_shown > 0} id="pinned-group" class="bb-pinned-group mb-4">
+            <h2 class="font-semibold mb-2">
+              Pinned <span class="text-foreground-softer">{@pinned_shown}</span>
+            </h2>
+            <div
+              id="pinned-sessions"
+              phx-update="stream"
+              class={
+                if @sessions_view == :grid, do: "bb-pinned-grid", else: "bb-panel bb-session-panel"
+              }
+            >
+              <div
+                :for={{id, item} <- @streams.pinned_rows}
+                id={id}
+                data-key-row={if @sessions_view == :tree, do: "/sessions/#{item.id}"}
+                data-key-peek={if @sessions_view == :tree, do: item.id}
+              >
+                <%= if @sessions_view == :grid do %>
+                  <SessionGrid.card
+                    item={item}
+                    connection={@connection}
+                    prefix="pinned-"
+                    preview={false}
+                  />
+                <% else %>
+                  <div class={[
+                    "bb-session-row bb-pinned-row",
+                    item.row.ended_at && "bb-session-ended"
+                  ]}>
+                    <.link
+                      id={"pinned-link-#{item.id}"}
+                      navigate={~p"/sessions/#{item.id}"}
+                      class="bb-session-row-link"
+                      aria-label={"Open #{item.row.name}"}
+                    >
+                      <span class="sr-only">Open {item.row.name}</span>
+                    </.link>
+                    <div class="bb-session-name">
+                      <span class="truncate font-mono text-xs" title={item.row.name}>
+                        {item.row.name}
+                      </span>
+                      <span :if={item.row.kind != "build"} class="bb-session-kind">
+                        {if item.row.kind == "main_coordinator", do: "main", else: "epic"}
+                      </span>
+                      <span
+                        :if={item.coordinator}
+                        id={"pinned-from-#{item.id}"}
+                        class="bb-session-from truncate text-xs text-foreground-softer"
+                        title={"from #{item.coordinator.name}"}
+                      >
+                        from {item.coordinator.name}
+                      </span>
+                    </div>
+                    <div
+                      class="bb-session-ticket truncate font-mono text-xs text-foreground-softer"
+                      title={
+                        Enum.join(Enum.reject([item.row.ticket, item.row.branch], &is_nil/1), " · ")
+                      }
+                    >
+                      {item.row.ticket} <span :if={item.row.branch}>· {item.row.branch}</span>
+                    </div>
+                    <div
+                      class="bb-session-harness truncate text-xs text-foreground-softer"
+                      title={"#{item.row.harness} · #{item.row.model}"}
+                    >
+                      {item.row.harness} · {item.row.model}
+                    </div>
+                    <div class="bb-session-state">
+                      <SessionState.badge id={"pinned-state-#{item.id}"} view={item.view} />
+                    </div>
+                    <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.seen
+                        row={item.row}
+                        view={item.view}
+                        prefix="pinned-"
+                      />
+                      <ForemanWeb.SessionActions.pin row={item.row} prefix="pinned-" />
+                      <ForemanWeb.SessionActions.snooze
+                        row={item.row}
+                        view={item.view}
+                        prefix="pinned-"
+                      />
+                      <ForemanWeb.Panels.button
+                        id={"pinned-peek-#{item.id}"}
+                        session_id={item.id}
+                        name={item.row.name}
+                      />
+                      <button
+                        id={"pinned-focus-#{item.id}"}
+                        class="bb-iconbtn bb-session-focus"
+                        phx-click="focus"
+                        phx-value-id={item.id}
+                        disabled={item.row.ended_at != nil or @connection == :tmux_error}
+                        title="Focus terminal"
+                        aria-label={"Focus #{item.row.name}"}
+                      >
+                        <.icon name="hero-command-line" class="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          </section>
           <section :if={@waiting_count > 0} id="waiting-strip" class="mb-4">
             <h2 class="font-semibold mb-2">
               Waiting on you <span class="text-foreground-softer">{@waiting_count}</span>
@@ -578,20 +959,33 @@ defmodule ForemanWeb.SessionsLive do
               phx-update="stream"
               class={["bb-session-waiting", @waiting == :collapsed && "bb-session-waiting-capped"]}
             >
-              <.link
+              <div
                 :for={{id, item} <- @streams.waiting_rows}
                 id={id}
-                navigate={item.href}
-                class="bb-session-wait"
+                class="bb-session-wait relative"
+                data-key-row={item.href}
+                data-key-peek={item.row.id}
               >
+                <.link navigate={item.href} class="bb-session-row-link" aria-label={item.action}>
+                  <span class="sr-only">{item.action}</span>
+                </.link>
+                <ForemanWeb.Panels.button
+                  id={"waiting-peek-#{item.id}"}
+                  session_id={item.row.id}
+                  name={item.row.name}
+                />
                 <span class="font-medium text-xs" title={item.action}>{item.action}</span>
-                <span class="text-xs text-foreground-softer truncate">
+                <span
+                  id={"waiting-name-#{item.id}"}
+                  class="text-xs text-foreground-softer truncate"
+                  title={item.row.name}
+                >
                   {item.row.name} ·
                   <ForemanWeb.TicketDetail.timestamp at={
                     item.facts.card_at || item.row.state_at || item.row.started_at
                   } />
                 </span>
-              </.link>
+              </div>
             </div>
             <button
               :if={@waiting_count > 4}
@@ -601,6 +995,51 @@ defmodule ForemanWeb.SessionsLive do
             >
               {if @waiting == :collapsed, do: "Show all #{@waiting_count}", else: "Show fewer"}
             </button>
+          </section>
+          <section :if={@done_count > 0} id="done-strip" class="mb-4">
+            <h2 class="font-semibold mb-2">
+              Done <span id="done-count" class="text-foreground-softer">{@done_count}</span>
+            </h2>
+            <div
+              id="done-sessions"
+              phx-update="stream"
+              class="bb-session-waiting"
+            >
+              <div
+                :for={{id, item} <- @streams.done_rows}
+                id={id}
+                class="bb-session-wait bb-session-done relative"
+                data-key-row={~p"/sessions/#{item.id}"}
+                data-key-peek={item.id}
+              >
+                <.link
+                  navigate={~p"/sessions/#{item.id}"}
+                  class="bb-session-row-link"
+                  aria-label={"Open #{item.row.name}"}
+                >
+                  <span class="sr-only">Open {item.row.name}</span>
+                </.link>
+                <ForemanWeb.Panels.button
+                  id={"done-peek-#{item.id}"}
+                  session_id={item.id}
+                  name={item.row.name}
+                />
+                <span
+                  id={"done-name-#{item.id}"}
+                  class="font-medium text-xs truncate"
+                  title={item.row.name}
+                >
+                  {item.row.name}
+                </span>
+                <span
+                  id={"done-time-#{item.id}"}
+                  class="text-xs text-foreground-softer truncate"
+                  title={ForemanWeb.SnoozeUI.full_time(item.row.finished_at)}
+                >
+                  {item.view.second}
+                </span>
+              </div>
+            </div>
           </section>
           <section id="all-sessions" class="bb-panel bb-session-panel">
             <div class="flex flex-wrap justify-between items-center gap-2 p-4 border-b border-base">
@@ -671,9 +1110,33 @@ defmodule ForemanWeb.SessionsLive do
                 :for={{id, item} <- @streams.grid_items}
                 id={id}
                 class={if item.group, do: "bb-grid-heading", else: "bb-grid-cell"}
+                hidden={Map.get(item, :hidden, false)}
               >
                 <%= if item.group do %>
-                  <h3 class="text-sm font-semibold">{item.name}</h3>
+                  <h3 class="text-sm font-semibold flex flex-wrap items-center gap-2">
+                    <button
+                      :if={item.coordinator_id}
+                      id={"grid-collapse-#{item.coordinator_id}"}
+                      phx-click="collapse"
+                      phx-value-id={item.coordinator_id}
+                      aria-expanded={to_string(!item.collapsed)}
+                      aria-label={"Toggle #{item.name}"}
+                      class="bb-iconbtn"
+                    >
+                      <.icon
+                        name={if item.collapsed, do: "hero-chevron-right", else: "hero-chevron-down"}
+                        class="size-3.5"
+                      />
+                    </button>
+                    {item.name}
+                    <span
+                      :if={item.collapsed && item.build_counts}
+                      id={"grid-build-counts-#{item.coordinator_id}"}
+                      class="text-xs font-normal text-foreground-softer"
+                    >
+                      {item.build_counts}
+                    </span>
+                  </h3>
                 <% else %>
                   <SessionGrid.card item={item} connection={@connection} />
                 <% end %>
@@ -684,7 +1147,13 @@ defmodule ForemanWeb.SessionsLive do
               phx-update="stream"
               hidden={@connection == :connecting or @sessions_view != :tree}
             >
-              <div :for={{id, item} <- @streams.rows} id={id} hidden={!item.group && item.hidden}>
+              <div
+                :for={{id, item} <- @streams.rows}
+                id={id}
+                hidden={!item.group && item.hidden}
+                data-key-row={if !item.group, do: "/sessions/#{item.id}"}
+                data-key-peek={if !item.group, do: item.id}
+              >
                 <%= if item.group do %>
                   <div id="sessions-unassigned" class="bb-session-unassigned">
                     <strong>Unassigned</strong><span>The board knows these sessions but not the coordinator that started them.</span>
@@ -725,6 +1194,13 @@ defmodule ForemanWeb.SessionsLive do
                       <span :if={item.row.kind != "build"} class="bb-session-kind">
                         {if item.row.kind == "main_coordinator", do: "main", else: "epic"}
                       </span>
+                      <span
+                        :if={item.collapsed && item.build_counts}
+                        id={"build-counts-#{item.id}"}
+                        class="bb-session-build-counts text-xs text-foreground-softer whitespace-nowrap"
+                      >
+                        {item.build_counts}
+                      </span>
                     </div>
                     <div
                       class="bb-session-ticket truncate font-mono text-xs text-foreground-softer"
@@ -754,28 +1230,82 @@ defmodule ForemanWeb.SessionsLive do
                         class="size-3.5 text-warning"
                       />
                     </div>
-                    <button
-                      id={"focus-#{item.id}"}
-                      class="bb-iconbtn bb-session-focus"
-                      phx-click="focus"
-                      phx-value-id={item.id}
-                      disabled={item.row.ended_at != nil or @connection == :tmux_error}
-                      title={
-                        cond do
-                          @connection == :tmux_error -> "tmux does not answer"
-                          item.row.ended_at -> "The pane is closed"
-                          true -> "Focus terminal"
-                        end
-                      }
-                      aria-label={"Focus #{item.row.name}"}
-                    >
-                      <.icon name="hero-command-line" class="size-4" />
-                    </button>
+                    <div class="bb-session-actions">
+                      <ForemanWeb.SessionActions.seen row={item.row} view={item.view} />
+                      <ForemanWeb.SessionActions.pin row={item.row} />
+                      <ForemanWeb.SessionActions.snooze row={item.row} view={item.view} />
+                      <ForemanWeb.Panels.button
+                        id={"peek-#{item.id}"}
+                        session_id={item.id}
+                        name={item.row.name}
+                      />
+                      <button
+                        id={"focus-#{item.id}"}
+                        class="bb-iconbtn bb-session-focus"
+                        phx-click="focus"
+                        phx-value-id={item.id}
+                        disabled={item.row.ended_at != nil or @connection == :tmux_error}
+                        title={
+                          cond do
+                            @connection == :tmux_error -> "tmux does not answer"
+                            item.row.ended_at -> "The pane is closed"
+                            true -> "Focus terminal"
+                          end
+                        }
+                        aria-label={"Focus #{item.row.name}"}
+                      >
+                        <.icon name="hero-command-line" class="size-4" />
+                      </button>
+                    </div>
                   </div>
                 <% end %>
               </div>
             </div>
           </section>
+          <details
+            :if={@snoozed_count > 0}
+            id="snoozed-sessions"
+            class="mt-4 rounded-xl border border-base"
+            phx-mounted={JS.ignore_attributes("open")}
+          >
+            <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-foreground-softer">
+              Snoozed <span id="snoozed-count">{@snoozed_count}</span>
+            </summary>
+            <div
+              id="snoozed-session-rows"
+              phx-update="stream"
+              class="divide-y divide-base border-t border-base"
+            >
+              <div
+                :for={{id, item} <- @streams.snoozed_rows}
+                id={id}
+                class="relative flex flex-wrap items-center gap-3 px-4 py-2 text-sm"
+                data-key-row={~p"/sessions/#{item.id}"}
+                data-key-peek={item.id}
+              >
+                <.link
+                  navigate={~p"/sessions/#{item.id}"}
+                  class="min-w-0 flex-1 truncate font-mono text-xs hover:underline"
+                  title={item.row.name}
+                >
+                  {item.row.name}
+                </.link>
+                <span id={"snoozed-until-#{item.id}"} class="text-xs text-foreground-softer">
+                  until <ForemanWeb.SnoozeUI.time at={item.until} />
+                </span>
+                <button
+                  id={"wake-session-#{item.id}"}
+                  type="button"
+                  class="bb-tbtn"
+                  phx-click="wake-session"
+                  phx-value-id={item.id}
+                  aria-label={"Wake #{item.row.name}"}
+                >
+                  Wake
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
         <SessionGrid.observer />
         <div

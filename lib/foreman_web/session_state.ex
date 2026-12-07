@@ -9,7 +9,8 @@ defmodule ForemanWeb.SessionState do
   hand): `state` (column value or `Foreman.SessionLifecycle` atom), `kind`,
   `open_cards` (count), `card_at` (oldest open card), `stage` (ticket stage atom),
   `state_at`, `ended_at`, `reset_at` (usage-limit reset, text or time) and
-  `parent_ended_at` (a live build's ended coordinator, R8). Detail callers also pass
+  `parent_ended_at` (a live build's ended coordinator, R8) and `session_snoozed_until`
+  (an open session snooze: no Done mark while it lasts). Detail callers also pass
   `round` (nil for coordinators, which have no review rounds), `coordinator`, `resumable`
   and `output_at` for Decision 10's second lines.
   """
@@ -39,6 +40,12 @@ defmodule ForemanWeb.SessionState do
         label("In review", "warning", "soft")
         |> second(parent_line(facts, now) || lasting("for ", facts[:state_at], now))
 
+      # sessions-polish decision 6: a snoozed session shows no Done mark; it is Done again
+      # when it wakes, since its finish and seen times are kept.
+      state == :idle and unseen_finish?(facts) and is_nil(facts[:session_snoozed_until]) ->
+        label("Done", "success", "soft", "hero-check-circle")
+        |> second(since("finished ", facts[:finished_at], now))
+
       state in [:starting, :working, :none] ->
         label("Working", "info", "soft") |> second(parent_line(facts, now))
 
@@ -55,7 +62,104 @@ defmodule ForemanWeb.SessionState do
         |> second(since("ended ", facts[:ended_at] || facts[:state_at], now))
     end
     |> detail_line(facts, now)
+    |> snooze_line(facts)
+    |> evidence_line(facts, now)
   end
+
+  defp unseen_finish?(%{finished_at: %DateTime{} = finished} = facts) do
+    is_nil(facts[:seen_at]) or DateTime.compare(finished, facts.seen_at) == :gt
+  end
+
+  defp unseen_finish?(_), do: false
+
+  defp evidence_line(view, %{pane_unreadable: true, ended_at: nil} = facts, now),
+    do: unreadable(view, facts[:last_seen_at] || facts[:state_at], now)
+
+  # sessions-polish decision 3: a Done line is only "finished <time> ago"; no signal part.
+  defp evidence_line(%{label: "Done"} = view, _, _), do: view
+
+  defp evidence_line(view, %{status_signal: "rule", state: state} = facts, now)
+       when state in ["waiting.permission", "waiting.question"] do
+    name = if state == "waiting.permission", do: "Permission prompt", else: "Question"
+
+    view
+    |> second(evidence_detail(since(name <> " · ", facts[:state_at], now), facts))
+    |> evidence("seen on screen")
+  end
+
+  defp evidence_line(view, %{status_signal: _} = facts, now) do
+    if SessionLifecycle.live?(state(facts.state)) do
+      case facts[:status_signal] do
+        signal when signal in ["rule", "screen", "title"] ->
+          suffix = if signal == "title", do: "terminal title", else: "screen"
+          line = with_round(lasting("for ", facts[:state_at], now), facts)
+          view |> second(evidence_detail(line, facts)) |> evidence(suffix)
+
+        "report" ->
+          view
+          |> second(if(view.second, do: nil, else: lasting("for ", facts[:state_at], now)))
+          |> evidence("reported by the agent")
+
+        signal when signal in [nil, "activity"] and view.label in ["Working", "Idle"] ->
+          view
+          |> second(
+            evidence_detail(with_round(since("output ", facts[:output_at], now), facts), facts)
+          )
+          |> evidence("activity rule")
+
+        _ ->
+          view
+      end
+    else
+      view
+    end
+  end
+
+  defp evidence_line(view, _, _), do: view
+
+  defp evidence_detail(line, facts) do
+    review? =
+      facts[:kind] == "build" and facts[:state] in ["idle", :idle] and
+        facts[:stage] in @review_stages
+
+    card? =
+      Map.get(facts, :open_cards, 0) > 0 and
+        facts[:state] in ["working", "starting", :working, :starting]
+
+    if facts[:parent_ended_at] || facts[:snoozed_until] || review? || card?, do: nil, else: line
+  end
+
+  @doc "Keep the last label while a pane cannot be read."
+  def unreadable(view, at, now \\ DateTime.utc_now()) do
+    second(
+      view,
+      {"Status from #{RelativeTime.format(at, now)}. The board cannot read this pane now.", at}
+    )
+  end
+
+  defp with_round(nil, _), do: nil
+
+  defp with_round({text, at}, %{round: round, state: state})
+       when not is_nil(round) and state in ["starting", "working", :starting, :working],
+       do: {"Round #{round} · " <> text, at}
+
+  defp with_round(line, _), do: line
+
+  defp evidence(view, text),
+    do: %{view | second: Enum.join(Enum.reject([view.second, text], &is_nil/1), " · ")}
+
+  defp snooze_line(%{label: "Waiting on you"} = view, %{snoozed_until: %DateTime{} = at} = facts) do
+    %{
+      view
+      | variant: "soft",
+        second:
+          "snoozed until " <>
+            ForemanWeb.SnoozeUI.clock(at, Map.get(facts, :timezone, "America/Chicago")),
+        at: at
+    }
+  end
+
+  defp snooze_line(view, _), do: view
 
   defp detail_line(view, %{round: round} = facts, now) do
     coordinator = facts[:coordinator] || "The coordinator"
@@ -72,6 +176,9 @@ defmodule ForemanWeb.SessionState do
 
       view.label == "Ended" and not facts[:resumable] ->
         second(view, {(view.second || "Ended") <> " · cannot resume", view.at})
+
+      view.label == "Working" and facts[:status_signal] not in [nil, "activity"] ->
+        if is_nil(round), do: view, else: second(view, {"Round #{round}", nil})
 
       # Coordinators have no review rounds (fm-9mm.21): the detail page passes nil.
       view.label == "Working" and is_nil(round) ->
@@ -157,16 +264,24 @@ defmodule ForemanWeb.SessionState do
 
   @doc "The shared badge and second line; the second line's time shows in full on hover."
   def badge(assigns) do
+    assigns = assign(assigns, :idle, assigns.view.label == "Idle")
+
     ~H"""
-    <span id={@id} class="inline-flex min-w-0 items-center gap-2">
-      <Badge.badge id={@id <> "-label"} color={@view.color} variant={@view.variant} size="sm">
+    <span id={@id} class="inline-flex min-w-0 flex-wrap items-center gap-2">
+      <Badge.badge
+        id={@id <> "-label"}
+        color={@view.color}
+        variant={@view.variant}
+        size="sm"
+        class={[@idle && "bg-sunken", "shrink-0"]}
+      >
         <.icon :if={@view.icon} name={@view.icon} class="icon size-3.5" />
         {@view.label}
       </Badge.badge>
       <span
         :if={@view.second}
         id={@id <> "-second"}
-        class="truncate text-xs text-foreground-softer"
+        class="min-w-0 text-xs text-foreground-softer"
         title={@view.at && DateTime.to_iso8601(@view.at)}
       >
         {@view.second}

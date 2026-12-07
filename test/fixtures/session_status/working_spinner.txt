@@ -1,0 +1,44 @@
+ ▐▛███▛█   Claude Code v2.1.335
+▝▜██████▀  Sonnet 5.5 · Claude API
+ ▝▝   ▝▝   /private/tmp/status-monitor/claude-work
+
+
+❯ Without tools, write 500 words about rainfall. End without asking a question.
+
+⏺ Rain begins long before the first drop reaches the ground. It starts with the sun warming oceans, lakes, soil and
+  leaves, lifting water into the air as invisible vapor. As that moist air rises, it expands and cools, and cooler air
+  cannot hold as much water in gaseous form. The vapor condenses onto tiny particles such as dust, sea salt, smoke and
+  pollen, forming cloud droplets so small that the gentlest updraft keeps them aloft. A single raindrop may contain the
+  water of about a million of these droplets, so something must happen to gather them together.
+
+  In warm clouds, larger droplets fall slightly faster than smaller ones, colliding and merging with them on the way
+  down. In colder clouds, ice crystals grow at the expense of surrounding supercooled water, becoming heavy enough to
+  fall and often melting into rain before they land. Raindrops are not shaped like teardrops. Small ones are nearly
+  spherical, while larger ones flatten on the bottom like hamburger buns, and very large ones tend to break apart.
+
+  Where rain falls depends on how air is forced upward. Near the equator, intense heating drives towering convective
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

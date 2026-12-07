@@ -4,19 +4,24 @@ defmodule Foreman.SessionRegistry do
   alias Foreman.Repo
 
   def reconcile(opts \\ []) do
-    rows =
-      Repo.all(
-        from s in "sessions",
-          where: is_nil(s.ended_at),
-          select: %{id: s.id, window: s.window, last_seen_at: s.last_seen_at}
-      )
+    case reconcile(%{}, opts) do
+      {:ok, _history} -> :ok
+      error -> error
+    end
+  end
 
-    agents = Foreman.AgentSessions.live_default()
+  @doc """
+  One tick against the external server. `:registry` (from `read/0`) and `:panes` (its
+  listing) let `Foreman.Sessions.reconcile/2` read the rows before the listing it shares
+  with the restart check; without them this reads both itself, in that order.
+  """
+  def reconcile(history, opts) do
+    %{rows: rows, agents: agents} = Keyword.get_lazy(opts, :registry, &read/0)
+    listing = Keyword.get_lazy(opts, :panes, fn -> Foreman.SessionTargets.list(opts) end)
 
-    with {:ok, panes} <- Foreman.SessionTargets.list(opts) do
+    with {:ok, panes} <- listing do
       Foreman.AgentSessions.end_missing(agents, panes)
-      # The same listing drives working and idle: no further tmux call (Decision 7).
-      Foreman.AgentSessions.observe_panes(agents, panes, opts)
+      history = Foreman.AgentSessions.observe_panes(agents, panes, history, opts)
 
       for row <- rows, not Foreman.SessionTargets.present?(panes, row.window) do
         {:ended, [save: :ended_at]} = Foreman.ExternalSession.step(:running, :pane_gone, %{})
@@ -31,8 +36,21 @@ defmodule Foreman.SessionRegistry do
         )
       end
 
-      :ok
+      {:ok, history}
     end
+  end
+
+  @doc "The live rows a tick checks, read before its pane listing: a later claim is never ended."
+  def read do
+    %{
+      rows:
+        Repo.all(
+          from s in "sessions",
+            where: is_nil(s.ended_at),
+            select: %{id: s.id, window: s.window, last_seen_at: s.last_seen_at}
+        ),
+      agents: Foreman.AgentSessions.live_default()
+    }
   end
 
   def valid?(attrs) do

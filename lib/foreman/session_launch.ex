@@ -6,7 +6,8 @@ defmodule Foreman.SessionLaunch do
   for a coordinator. Board-launched coordinators resume through `Foreman.Sessions`.
 
   Where the pane opens (Decision 20): a Pi build whose coordinator is live gets a new pane
-  in the coordinator's window, tagged `@build <name>` as `pi-window --pane` does; every
+  in the coordinator's window, tagged `@build <name>` as `pi-window --pane` does (a
+  coordinator the board started is found by its window's `@foreman-session` tag); every
   other session gets a new window with its name, in the tmux session of its live
   coordinator, else the project's session (`board.tmux_session`, else the row's project,
   else `coordinator`), on the server where it ran. Every tmux call uses `-N`, so no call
@@ -142,14 +143,40 @@ defmodule Foreman.SessionLaunch do
 
   defp parent_pane(row, panes) do
     case AgentSessions.get(row.parent_id) do
-      %AgentSession{ended_at: nil, pane_id: "%" <> _ = pane} = parent ->
+      %AgentSession{ended_at: nil} = parent ->
         if SessionPane.socket(parent.tmux_server) == SessionPane.socket(row.tmux_server),
-          do: Enum.find(panes, &(&1.pane == pane))
+          do: live_parent_pane(parent, row, panes)
 
       _ ->
         nil
     end
   end
+
+  defp live_parent_pane(%AgentSession{pane_id: "%" <> _ = pane}, _row, panes),
+    do: Enum.find(panes, &(&1.pane == pane))
+
+  # A coordinator the board started has no stored pane: its window carries the board's
+  # `@foreman-session` tag (an older window of the same conversation can too, so the
+  # planning session's current window wins). Only for a Pi build on the default server:
+  # no other placement changes, and a board-server build never retags that window.
+  defp live_parent_pane(
+         %AgentSession{tmux_server: "board", pane_id: nil} = parent,
+         %{kind: "build", harness: "pi", tmux_server: "default"},
+         panes
+       ) do
+    window = AgentSessions.board_window(parent)
+
+    case Enum.filter(
+           panes,
+           &(&1.tag == parent.id and &1.build == "" and
+               (is_nil(window) or &1.window == window))
+         ) do
+      [] -> nil
+      tagged -> Enum.find(tagged, & &1.active) || hd(tagged)
+    end
+  end
+
+  defp live_parent_pane(_parent, _row, _panes), do: nil
 
   defp project_session(row) do
     Foreman.SessionTmux.configured_tmux_session() || row.project || "coordinator"
@@ -186,7 +213,7 @@ defmodule Foreman.SessionLaunch do
         shims <>
         board_state(row, "running") <>
         Enum.map_join(argv, " ", &quote_arg/1) <>
-        "; " <>
+        "; foreman session capture; " <>
         board_state(row, "ended") <>
         "echo; echo #{quote_arg("[#{row.harness} exited] press enter")}; read line"
 
@@ -255,10 +282,15 @@ defmodule Foreman.SessionLaunch do
   end
 
   defp send_line(socket, pane, text, opts) do
-    with {:ok, _} <- tmux(socket, ["send-keys", "-t", pane, "-l", "--", text], opts) do
-      Process.sleep(Keyword.get(opts, :key_delay, 500))
-      with {:ok, _} <- tmux(socket, ["send-keys", "-t", pane, "Enter"], opts), do: :ok
-    end
+    Foreman.PaneTyper.type(
+      socket,
+      pane,
+      "pi",
+      text,
+      &tmux(socket, &1, opts),
+      Keyword.put_new(opts, :key_delay, 500)
+    )
+    |> Foreman.PaneTyper.legacy_result(opts)
   end
 
   defp quote_arg(value), do: "'" <> String.replace(value, "'", "'\\''") <> "'"

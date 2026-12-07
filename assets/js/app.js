@@ -26,9 +26,12 @@ import {hooks as colocatedHooks} from "phoenix-colocated/foreman"
 import topbar from "../vendor/topbar"
 import {InitiativeFilters, rememberedFilters, rememberedFiltersOpen} from "./initiative_filters"
 import {BrowserNotifications} from "./browser_notifications"
+import {Panels, PeekOutput} from "./panels"
+import {PickerBox, PickerList} from "./picker"
 import {Mermaid} from "./mermaid"
 import {CopyField} from "./copy_field"
 import {AnswerLink} from "./answer_link"
+import {PaneOutput} from "./pane_output"
 import CardText from "./card_text"
 import {Hooks as fluxonHooks, DOM} from "../../deps/fluxon/priv/static/fluxon.esm.js"
 
@@ -44,7 +47,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: () => ({_csrf_token: csrfToken, initiative_filters: rememberedFilters(), initiative_filters_open: rememberedFiltersOpen()}),
-  hooks: {...colocatedHooks, ...fluxonHooks, InitiativeFilters, BrowserNotifications, Mermaid, CopyField, CardText, AnswerLink},
+  hooks: {...colocatedHooks, ...fluxonHooks, Panels, PeekOutput, PickerBox, PickerList, InitiativeFilters, BrowserNotifications, Mermaid, CopyField, CardText, AnswerLink, PaneOutput},
   dom: {onBeforeElUpdated: (from, to) => DOM.onBeforeElUpdated(from, to)},
 })
 

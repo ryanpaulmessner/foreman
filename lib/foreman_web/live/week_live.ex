@@ -37,7 +37,32 @@ defmodule ForemanWeb.WeekLive do
     socket
     |> assign(:week, model.window)
     |> assign(:disclosures, Map.take(socket.assigns.disclosures, keys))
-    |> stream(:sections, model.sections, reset: true, dom_id: &"week-#{&1.id}")
+    |> stream(:sections, Enum.map(model.sections, &with_requests(&1, socket.assigns.disclosures)),
+      reset: true,
+      dom_id: &"week-#{&1.id}"
+    )
+  end
+
+  defp with_requests(section, disclosures) do
+    groups =
+      for group <- section.groups do
+        items =
+          for item <- group.items do
+            requests =
+              if disclosures[item_key(item)] == :expanded do
+                Foreman.Requests.for_ticket({item.repo, item.id})
+                |> Enum.filter(&(&1.id in item.request_ids))
+              else
+                []
+              end
+
+            Map.put(item, :requests, requests)
+          end
+
+        %{group | items: items}
+      end
+
+    %{section | groups: groups}
   end
 
   defp item_key(item), do: "#{item.repo}-#{item.id}"
@@ -45,7 +70,7 @@ defmodule ForemanWeb.WeekLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active={:week}>
+    <Layouts.app socket={@socket} panels={@panels} flash={@flash} active={:week}>
       <div class="mx-auto w-full max-w-5xl p-4 sm:p-8">
         <header class="mb-8 flex flex-wrap items-baseline justify-between gap-2">
           <h1 class="text-2xl font-semibold tracking-tight">This week</h1>
@@ -210,6 +235,13 @@ defmodule ForemanWeb.WeekLive do
                         <dd class="break-all">{Enum.join(item.request_ids, ", ")}</dd>
                       </div>
                     </dl>
+                    <div :if={item.requests != []} class="mt-4 space-y-3">
+                      <ForemanWeb.RequestCard.summary
+                        :for={request <- item.requests}
+                        id={"week-request-#{request.id}"}
+                        request={request}
+                      />
+                    </div>
                     <.link
                       id={"week-file-#{item_key(item)}"}
                       navigate={Foreman.Markdown.viewer_path(item.repo, "tickets/#{item.id}.md")}

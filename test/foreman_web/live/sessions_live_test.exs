@@ -98,8 +98,12 @@ defmodule ForemanWeb.SessionsLiveTest do
     refute has_element?(view, "#waiting-sessions.bb-session-waiting-capped")
   end
 
-  test "note delivers once through the terminal boundary and reports its count", %{conn: conn} do
-    agent_session(kind: "main_coordinator", harness: "claude", name: "main", pane_id: "%1")
+  test "note delivers once through the terminal boundary and lists the target", %{conn: conn} do
+    main =
+      agent_session(kind: "main_coordinator", harness: "claude", name: "main", pane_id: "%1")
+      |> Ecto.Changeset.change(state: "idle")
+      |> Foreman.Repo.update!()
+
     parent = self()
 
     runner = fn "tmux", args, _ ->
@@ -118,38 +122,46 @@ defmodule ForemanWeb.SessionsLiveTest do
       end
     end
 
-    Application.put_env(:foreman, :session_tree_tmux, runner: runner, key_delay: 0)
+    Application.put_env(:foreman, :session_tree_tmux,
+      runner: Foreman.TestPromptBox.wrap(runner),
+      key_delay: 0,
+      chunk_delay: 0
+    )
+
     {:ok, view, _} = live(conn, "/sessions")
     view |> element("#note-coordinators") |> render_click()
     view |> form("#coordinator-note-form", note: %{text: "Check reports"}) |> render_submit()
-    assert has_element?(view, "#note-result", "Sent to 1 coordinator.")
+    assert has_element?(view, "#note-target-#{main.id}[data-state='sent']", "Sent")
 
-    assert_receive {:keys,
-                    [
-                      "-N",
-                      "-L",
-                      _,
-                      "send-keys",
-                      "-t",
-                      "%1",
-                      "-l",
-                      "--",
-                      "[foreman note from board] Check reports"
-                    ]}
+    chunks =
+      for _ <- 1..2 do
+        assert_receive {:keys, ["-N", "-L", _, "send-keys", "-t", "%1", "-l", "--", text]}
+        text
+      end
+
+    assert Enum.join(chunks) == "[foreman note from board] Check reports"
 
     assert_receive {:keys, ["-N", "-L", _, "send-keys", "-t", "%1", "Enter"]}
     refute_receive {:keys, _}
   end
 
-  test "note reports delivered and closed coordinators", %{conn: conn} do
-    agent_session(kind: "main_coordinator", harness: "claude", name: "main")
-    |> Foreman.AgentSessions.end_session()
+  test "note with no coordinators says so and lists nothing", %{conn: conn} do
+    {:ok, view, _} = live(conn, "/sessions")
+    view |> element("#note-coordinators") |> render_click()
+    view |> form("#coordinator-note-form", note: %{text: "Check the reports"}) |> render_submit()
+    assert has_element?(view, "#sessions-result", "No coordinators to send to.")
+    refute has_element?(view, "#note-results")
+  end
+
+  test "note lists a closed coordinator as not sent", %{conn: conn} do
+    main =
+      agent_session(kind: "main_coordinator", harness: "claude", name: "main")
+      |> Foreman.AgentSessions.end_session()
 
     {:ok, view, _} = live(conn, "/sessions")
     view |> element("#note-coordinators") |> render_click()
     view |> form("#coordinator-note-form", note: %{text: "Check the reports"}) |> render_submit()
-    assert has_element?(view, "#note-result", "Sent to 0 coordinators.")
-    assert has_element?(view, "#note-skipped", "Not sent to main: the pane is closed.")
+    assert has_element?(view, "#note-target-#{main.id}[data-state='ended']", "Not sent: ended")
   end
 
   test "waiting session appears in strip and tree and broadcasts refresh both", %{conn: conn} do

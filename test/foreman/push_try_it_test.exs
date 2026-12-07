@@ -135,7 +135,10 @@ defmodule Foreman.PushTryItTest do
       "change_requests" => []
     })
 
-    assert {:error, :try_it_diff_failed} = Push.validate(facts, row)
+    assert {:error, %{error: "try_it_diff_failed", message: message}} =
+             Push.validate(facts, row)
+
+    assert message =~ "Run git fetch, then ask again."
   end
 
   test "exception does not bypass human merge policy", %{facts: facts, row: row} do

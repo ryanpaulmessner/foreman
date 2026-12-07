@@ -11,10 +11,18 @@ defmodule ForemanWeb.RequestCard do
     doc: "the note saved for a busy coordinator (fm-9mm.23); its page handles withdraw-note"
 
   def summary(assigns) do
+    snooze =
+      if assigns.request.state == "pending", do: Foreman.Snoozes.open("card", assigns.request.id)
+
+    assigns = assign(assigns, :snooze, snooze)
+
     ~H"""
     <article id={@id} class="space-y-2 rounded-lg border border-base p-4">
       <div class="flex flex-wrap items-center gap-2 text-xs text-foreground-softer">
         <Badge.badge>{String.replace(@request.state, "_", " ")}</Badge.badge>
+        <span :if={@snooze} data-snooze-until={DateTime.to_iso8601(@snooze.until)}>
+          snoozed until <ForemanWeb.SnoozeUI.time at={@snooze.until} />
+        </span>
         <.ticket_link id={@id <> "-ticket-link"} request={@request} link={@link} />
         <span>{@request.actor}</span>
         <span class="ml-auto"><ForemanWeb.TicketDetail.timestamp at={@request.updated_at} /></span>
@@ -98,6 +106,30 @@ defmodule ForemanWeb.RequestCard do
     do: request.kind == "review_ui" and request.outcome["answer"] == "Found a problem"
 
   attr :request, :any, required: true
+
+  def waiting_facts(%{request: %{facts: %{"source" => "rule"}}} = assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <h2 class="break-words text-lg font-semibold [overflow-wrap:anywhere]">
+        {session_title(@request)}
+        {if @request.facts["reason"] == "permission",
+          do: " waits at a permission dialog",
+          else: " asks a question in the terminal"}
+      </h2>
+      <div :if={@request.facts["dialog_lines"] not in [nil, []]} class="bb-term">
+        <pre
+          id={"rule-dialog-" <> @request.id}
+          class="bb-term-body"
+          tabindex="0"
+          aria-label="Dialog on screen"
+        >{Enum.join(@request.facts["dialog_lines"], "\n")}</pre>
+      </div>
+      <p class="text-sm text-foreground-softer">
+        Answer it in the terminal. The board does not type this answer.
+      </p>
+    </div>
+    """
+  end
 
   def waiting_facts(assigns) do
     ~H"""

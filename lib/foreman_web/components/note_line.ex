@@ -10,8 +10,8 @@ defmodule ForemanWeb.NoteLine do
   defdelegate waiting?(note), to: Foreman.QueuedNotes
 
   @doc "The status line kind for the note: sent is success, failed is error, else info."
-  def kind(%{state: "sent"}), do: :success
-  def kind(%{state: "failed"}), do: :error
+  def kind(%{state: "sent_started"}), do: :success
+  def kind(%{state: state}) when state in ["failed_while_typing", "not_entered"], do: :error
   def kind(_), do: :info
 
   attr :note, :map, required: true
@@ -21,26 +21,32 @@ defmodule ForemanWeb.NoteLine do
     assigns =
       assign(assigns,
         name: assigns.note.coordinator.name,
+        sent_at: assigns.note.done_at || assigns.note.entered_at,
         what: if(assigns.note.kind == "relaunch", do: "The relaunch note", else: "The note")
       )
 
     ~H"""
     <%= case {@note.state, @note.kind} do %>
-      <% {state, _} when state in ["queued", "sending"] -> %>
+      <% {state, _} when state in ["waiting", "typing"] -> %>
         <%= if @note.coordinator.ended_at do %>
           {@what} to {@name} waits until {@name} resumes.
         <% else %>
           {@what} to {@name} waits until its prompt is idle.
         <% end %>
-      <% {"sent", "relaunch"} -> %>
-        Sent {@name} the relaunch note <ForemanWeb.TicketDetail.timestamp at={@note.done_at} />.
-      <% {"sent", _} -> %>
+      <% {state, "relaunch"} when state in ["entered", "sent_started", "sent_not_started"] -> %>
+        Sent {@name} the relaunch note <ForemanWeb.TicketDetail.timestamp at={@sent_at} />.
+      <% {state, _} when state in ["entered", "sent_started", "sent_not_started"] -> %>
         Sent to {@name}
-        <ForemanWeb.TicketDetail.timestamp at={@note.done_at} />, as a note with the question.
-      <% {"failed", _} -> %>
+        <ForemanWeb.TicketDetail.timestamp at={@sent_at} />, as a note with the question.
+      <% {"not_entered", _} -> %>
+        {@what} to {@name} was not sent: the text is in the prompt without Enter.
+      <% {"failed_while_typing", _} -> %>
         {@what} to {@name} may not have been sent: {failure(@note.reason)}.
-      <% {"withdrawn", _} -> %>
+      <% {state, _} when state in ["cancelled", "expired", "session_ended"] -> %>
         {@what} to {@name} was not sent.
+    <% end %>
+    <%= if @note.state == "sent_not_started" do %>
+      {@name} did not start to work on it.
     <% end %>
     """
   end
@@ -56,7 +62,7 @@ defmodule ForemanWeb.NoteLine do
   def withdraw(assigns) do
     ~H"""
     <Button.button
-      :if={@note.state == "queued"}
+      :if={@note.state == "waiting"}
       id={@id}
       type="button"
       size="xs"

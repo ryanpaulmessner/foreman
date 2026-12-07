@@ -9,7 +9,7 @@ defmodule Foreman.AgentSessions do
   or server ends the older row first, so the partial unique index (Decision 2) holds.
   """
   import Ecto.Query
-  alias Foreman.{AgentSession, PlanningSession, Repo, SessionLifecycle}
+  alias Foreman.{AgentSession, PlanningSession, Repo, SessionLifecycle, SessionFinish}
 
   @coordinators ~w(main_coordinator epic_coordinator)
   # Decision 7: no output change for 2 minutes is quiet.
@@ -24,6 +24,97 @@ defmodule Foreman.AgentSessions do
   end
 
   def get(_), do: nil
+
+  @doc "Record a look after a state change or finish, using the existing name-then-row lock order."
+  def mark_seen(id, opts \\ []) do
+    at = Keyword.get(opts, :now) || now()
+    observed = opts[:observed]
+
+    transaction(fn ->
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        row ->
+          current? =
+            is_nil(observed) or
+              (row.ended_at == nil and row.pane_id == observed.pane_id and
+                 row.tmux_server == observed.tmux_server and
+                 row.last_seen_at == observed.last_seen_at)
+
+          if current? and
+               (is_nil(row.seen_at) or DateTime.compare(row.seen_at, row.state_at) == :lt or
+                  (not is_nil(row.finished_at) and
+                     DateTime.compare(row.seen_at, row.finished_at) == :lt)) and
+               (is_nil(row.seen_at) or DateTime.compare(at, row.seen_at) == :gt) do
+            updated = row |> Ecto.Changeset.change(seen_at: at) |> Repo.update!()
+            changed(updated)
+            {:ok, updated}
+          else
+            {:ok, row}
+          end
+      end
+    end)
+  end
+
+  @doc "Restore the unseen finish of an idle session, keeping its original finish time."
+  def mark_not_seen(id) do
+    transaction(fn ->
+      with %AgentSession{} = row <- locked(id),
+           {_, [record: :unseen]} <-
+             SessionFinish.step(SessionFinish.load(row.finish_phase), :mark_unseen, row) do
+        row =
+          row
+          |> Ecto.Changeset.change(seen_at: nil, finished_at: row.finished_at || row.state_at)
+          |> Repo.update!()
+
+        changed(row)
+        {:ok, row}
+      else
+        nil -> {:error, :not_found}
+        _ -> {:error, :invalid}
+      end
+    end)
+  end
+
+  @doc "Pin a session on the board; repeating Pin keeps its original place."
+  def pin(id, opts \\ []), do: change_pin(id, :pin, Keyword.get(opts, :now) || now())
+
+  @doc "Prune expired pins, then return pins in pin order, independent of the Show ended filter."
+  def pinned(opts \\ []) do
+    at = Keyword.get(opts, :now) || now()
+    cutoff = DateTime.add(at, -7 * 86400)
+
+    Repo.all(from s in AgentSession, where: not is_nil(s.pinned_at) and s.ended_at <= ^cutoff)
+    |> Enum.each(&change_pin(&1.id, :expire, at))
+
+    Repo.all(
+      from s in AgentSession,
+        where: not is_nil(s.pinned_at),
+        order_by: [asc: s.pinned_at, asc: s.id]
+    )
+  end
+
+  @doc "Remove a session's pin."
+  def unpin(id), do: change_pin(id, :unpin, now())
+
+  defp change_pin(id, event, at) do
+    transaction(fn ->
+      case locked(id) do
+        nil ->
+          {:error, :not_found}
+
+        row ->
+          state = if row.pinned_at, do: :pinned, else: :unpinned
+          {next, []} = Foreman.SessionPin.step(state, event, %{expired: pin_expired?(row, at)})
+
+          pinned_at = if next == :pinned, do: row.pinned_at || at
+          row = row |> Ecto.Changeset.change(pinned_at: pinned_at) |> Repo.update!()
+          changed(row)
+          {:ok, row}
+      end
+    end)
+  end
 
   @doc "All identities for a ticket, newest first, including ended sessions."
   def for_ticket({project, ticket}) do
@@ -73,8 +164,18 @@ defmodule Foreman.AgentSessions do
     attrs = Map.put_new(attrs, :started_at, now())
     {state, _effects} = SessionLifecycle.step(:none, event, guard_data(attrs))
 
+    phase =
+      if event == :launch do
+        {phase, []} = SessionFinish.step(:ready, :launch, %{})
+        SessionFinish.dump(phase)
+      end
+
     with {:ok, row} <-
-           %AgentSession{state: SessionLifecycle.dump(state), state_at: now()}
+           %AgentSession{
+             state: SessionLifecycle.dump(state),
+             state_at: now(),
+             finish_phase: phase
+           }
            |> AgentSession.changeset(attrs)
            |> Repo.insert() do
       changed(row)
@@ -124,6 +225,9 @@ defmodule Foreman.AgentSessions do
     end)
   end
 
+  defp pin_expired?(row, at),
+    do: row.ended_at != nil and DateTime.compare(at, DateTime.add(row.ended_at, 7 * 86400)) != :lt
+
   defp run_effects(nil, row, effects), do: {:ok, row, effects}
 
   defp run_effects(run, row, effects) do
@@ -172,25 +276,80 @@ defmodule Foreman.AgentSessions do
           # A dead session that lives again (Resume): its old save describes the last run.
           if live? and not is_nil(row.ended_at), do: Foreman.SessionCaptures.clear(row.id)
 
+          pinned_at =
+            if row.pinned_at && pin_expired?(row, at) do
+              {:unpinned, []} = Foreman.SessionPin.step(:pinned, :expire, %{expired: true})
+              nil
+            else
+              row.pinned_at
+            end
+
           row =
             row
             |> Ecto.Changeset.change(
+              pinned_at: pinned_at,
+              finish_phase: resumed_phase(row, event),
+              seen_at: if(event in [:resume, :resume_on_model], do: at, else: row.seen_at),
               state: SessionLifecycle.dump(to),
               state_at: at,
-              ended_at: ended_at
+              ended_at: ended_at,
+              end_reason:
+                if(live?,
+                  do: nil,
+                  else: opts[:end_reason] || SessionLifecycle.end_reason(event)
+                ),
+              ended_from: if(live?, do: nil, else: row.state)
             )
+            |> Ecto.Changeset.change(if(opts[:forget_pane], do: [pane_id: nil], else: []))
             |> Repo.update!()
 
+          snooze_follows(row)
           changed(row)
           {:ok, row, effects}
         end
     end
   end
 
+  # sessions-polish decision 6: a session that waits on Ryan is never hidden by a session
+  # snooze, so the step that moves it to waiting wakes the snooze; a session that ends
+  # closes it. Same transaction as the state write; the snooze row is the only write.
+  defp snooze_follows(%AgentSession{} = row) do
+    cond do
+      row.ended_at -> {:ok, _} = Foreman.Snoozes.wake("session", row.id, :closed)
+      String.starts_with?(row.state, "waiting.") -> wake_early(row.id)
+      true -> :ok
+    end
+  end
+
+  defp wake_early(id), do: {:ok, _} = Foreman.Snoozes.wake("session", id, :changed)
+
+  defp resumed_phase(row, event) when event in [:resume, :resume_on_model] do
+    {phase, []} = SessionFinish.step(SessionFinish.load(row.finish_phase), :resume, %{})
+    SessionFinish.dump(phase)
+  end
+
+  defp resumed_phase(row, _), do: row.finish_phase
+
   @doc "Whether the lifecycle accepts `event` for `row` now, with the same guard data as `fire/3`."
   def allowed?(%AgentSession{} = row, event) do
     state = SessionLifecycle.load(row.state)
     not match?({:error, _}, SessionLifecycle.step(state, event, guard_data(row, event)))
+  end
+
+  @doc """
+  Clears the pane id of a dead row that ended in a tmux restart: that id belongs to the
+  old server, and a new server can list it again for another pane. A live row, or one
+  that ended for another reason, is left alone.
+  """
+  def forget_restart_pane(id) do
+    Repo.update_all(
+      from(s in AgentSession,
+        where: s.id == ^id and not is_nil(s.ended_at) and s.end_reason == "restart"
+      ),
+      set: [pane_id: nil]
+    )
+
+    :ok
   end
 
   @doc """
@@ -286,16 +445,65 @@ defmodule Foreman.AgentSessions do
 
   @doc """
   Whether a dead row can resume its own conversation (R4, fm-9mm.2): Claude needs the
-  conversation id; Pi needs the Pi session id, its worktree and the Pi session file.
+  conversation id; Pi needs the Pi session id, its worktree and the Pi session file
+  (`pi_session_file/2`, which also takes `opts`).
   """
-  def resumable?(%{harness: "pi", conversation_id: id, workdir: dir})
-      when is_binary(id) and is_binary(dir) do
-    File.dir?(dir) and
-      Path.wildcard(Path.join([pi_sessions_dir(), pi_project(dir), "*_" <> id <> ".jsonl"])) != []
+  def resumable?(row, opts \\ [])
+
+  def resumable?(%{harness: "pi", workdir: dir} = row, opts) when is_binary(dir),
+    do: File.dir?(dir) and not is_nil(pi_session_file(row, opts))
+
+  def resumable?(%{harness: "claude", conversation_id: id}, _) when is_binary(id), do: id != ""
+  def resumable?(_, _), do: false
+
+  @pi_dir_var "PI_CODING_AGENT_SESSION_DIR"
+
+  @doc """
+  The Pi session file of a Pi row, or nil. Pi names it `<time>_<id>.jsonl` and keeps it
+  in `<dir>/--<cwd>--/`; when `PI_CODING_AGENT_SESSION_DIR` sets the folder, Pi keeps it
+  flat in that folder (a relative folder is taken from the worktree, Pi's cwd), and both
+  places are checked. The id must be the whole part after the time. With more than one
+  match the newest (by its time) wins.
+
+  Options: `:env` (a map like `System.get_env/0`'s, for tests) and `:sessions_dir`
+  (default: the `:pi_sessions_dir` setting, else `~/.pi/agent/sessions`).
+  """
+  def pi_session_file(row, opts \\ [])
+
+  def pi_session_file(%{conversation_id: id, workdir: dir}, opts)
+      when is_binary(id) and id != "" and is_binary(dir) do
+    sessions = Keyword.get_lazy(opts, :sessions_dir, &pi_sessions_dir/0)
+    env = Keyword.get_lazy(opts, :env, &System.get_env/0)
+
+    flat =
+      case Map.get(env, @pi_dir_var) do
+        folder when is_binary(folder) and folder != "" -> [Path.expand(folder, dir)]
+        _ -> []
+      end
+
+    [Path.join(sessions, pi_project(dir)) | flat]
+    |> Enum.flat_map(fn folder ->
+      case File.ls(folder) do
+        {:ok, names} -> for name <- names, pi_file_of?(name, id), do: {name, folder}
+        {:error, _} -> []
+      end
+    end)
+    |> Enum.max_by(fn {name, _} -> name end, fn -> nil end)
+    |> case do
+      {name, folder} -> Path.join(folder, name)
+      nil -> nil
+    end
   end
 
-  def resumable?(%{harness: "claude", conversation_id: id}) when is_binary(id), do: id != ""
-  def resumable?(_), do: false
+  def pi_session_file(_, _), do: nil
+
+  # `<time>_<id>.jsonl`: Pi's time has no `_`, so the id is everything after the first one.
+  defp pi_file_of?(name, id) do
+    case String.split(name, "_", parts: 2) do
+      [_time, rest] -> rest == id <> ".jsonl"
+      _ -> false
+    end
+  end
 
   defp pi_sessions_dir,
     do: Application.get_env(:foreman, :pi_sessions_dir, Path.expand("~/.pi/agent/sessions"))
@@ -371,6 +579,8 @@ defmodule Foreman.AgentSessions do
       end
 
     fire(id, event)
+    # Any open card waits on Ryan, whatever state the step left.
+    wake_early(id)
     :ok
   end
 
@@ -400,17 +610,31 @@ defmodule Foreman.AgentSessions do
   @doc """
   What the shared state function (`ForemanWeb.SessionState.view/2`) reads for a row: its
   state and times, its open cards, its ticket's stage and, for a live build, when its
-  coordinator ended (R8).
+  coordinator ended (R8), and when its open session snooze ends (sessions-polish decision 6).
+  `:session_untils` passes the open session snoozes already read for a whole page.
   """
-  def label_facts(%AgentSession{} = row) do
+  def label_facts(%AgentSession{} = row, opts \\ []) do
     cards = open_cards(row.id)
     limit = Enum.find(cards, &(&1.facts["reason"] == "usage_limit"))
     parent = if row.parent_id && is_nil(row.ended_at), do: get(row.parent_id)
 
     %{
       state: row.state,
+      status_signal: row.status_signal,
+      finished_at: row.finished_at,
+      seen_at: row.seen_at,
+      status_rule: row.status_rule,
+      last_seen_at: row.last_seen_at || row.started_at,
+      output_at: row.output_at,
       kind: row.kind,
       open_cards: length(cards),
+      snoozed_until: Foreman.Snoozes.until_for_cards(Enum.map(cards, & &1.id)),
+      session_snoozed_until:
+        case Keyword.fetch(opts, :session_untils) do
+          {:ok, untils} -> Map.get(untils, row.id)
+          :error -> Foreman.Snoozes.session_until(row.id)
+        end,
+      timezone: Foreman.Snoozes.timezone(),
       card_at: cards |> List.first() |> then(&(&1 && &1.inserted_at)),
       stage: if(row.project && row.ticket, do: stage(row.project, row.ticket)),
       state_at: row.state_at,
@@ -434,10 +658,15 @@ defmodule Foreman.AgentSessions do
     transaction(fn ->
       case locked(id) do
         %AgentSession{ended_at: nil} = row ->
-          row
-          |> Ecto.Changeset.change(output_at: now)
-          |> Repo.update!()
-          |> step(:output_changed, at: now)
+          result =
+            row
+            |> Ecto.Changeset.change(output_at: now)
+            |> Repo.update!()
+            |> step(:output_changed, at: now)
+
+          # A hook's working turn can end before the next queue tick, as in observe_status.
+          Foreman.QueuedNotes.observe_target(id, now: now)
+          result
 
         _ ->
           {:ok, nil, []}
@@ -450,13 +679,115 @@ defmodule Foreman.AgentSessions do
   (`Foreman.SessionTargets.list/1`); rows whose pane is not listed are left to
   `end_missing/2`.
   """
-  def observe_panes(rows, panes, opts \\ []) do
-    for row <- rows,
-        pane = listed(panes, row),
-        mark = pane_mark(pane),
-        do: observe_output(row.id, mark, opts)
+  def observe_panes(rows, panes, history, opts) do
+    Enum.reduce(rows, history, fn row, history ->
+      case listed(panes, row) do
+        nil ->
+          history
 
-    :ok
+        pane ->
+          if pane_mark(pane),
+            do: Foreman.SessionStatusObserver.observe(row, pane, history, opts),
+            else: history
+      end
+    end)
+  end
+
+  @doc "Apply observed events and their evidence in one write, under the existing name-then-row locks."
+  def observe_status(
+        observed,
+        decision,
+        events,
+        activity,
+        at,
+        pane \\ %{},
+        cleared \\ [],
+        opts \\ []
+      ) do
+    transaction(fn ->
+      if observed.project, do: Foreman.SessionWaiting.lock(observed.project)
+
+      case locked(observed.id) do
+        %AgentSession{ended_at: nil} = row
+        when row.pane_id == observed.pane_id and row.last_seen_at == observed.last_seen_at and
+               row.report_seq == observed.report_seq and row.report_at == observed.report_at and
+               row.project == observed.project and row.ticket == observed.ticket ->
+          prior_state = row.state
+          Foreman.SessionWaiting.clear_rules(row, cleared)
+          Foreman.SessionWaiting.observe_rule(row, decision, pane)
+          row = get(row.id)
+
+          state =
+            Enum.reduce(events, SessionLifecycle.load(row.state), fn event, state ->
+              {next, _effects} = SessionLifecycle.step(state, event, guard_data(row))
+              next
+            end)
+
+          stored = SessionLifecycle.dump(state)
+
+          if decision.signal != :report and decision.status != :waiting do
+            Foreman.SessionWaiting.clear_report(row)
+          end
+
+          attrs = %{
+            state: stored,
+            status_signal: to_string(decision.signal),
+            status_rule: decision.rule_id
+          }
+
+          if Enum.any?(attrs, fn {key, value} -> Map.fetch!(row, key) != value end) do
+            attrs = Map.merge(attrs, %{output_mark: activity.mark, output_at: activity.at})
+
+            attrs =
+              if stored != row.state,
+                do:
+                  Map.put(
+                    attrs,
+                    :state_at,
+                    if(decision.signal == :activity and state == :idle, do: activity.at, else: at)
+                  ),
+                else: attrs
+
+            attrs =
+              if stored == "idle" do
+                event =
+                  case prior_state do
+                    "waiting.question" -> :question_closed
+                    "working" -> :finish
+                    _ -> :idle
+                  end
+
+                {phase, effects} =
+                  SessionFinish.step(SessionFinish.load(row.finish_phase), event, %{})
+
+                attrs = Map.put(attrs, :finish_phase, SessionFinish.dump(phase))
+
+                if {:record, :finish} in effects do
+                  attrs = Map.put(attrs, :finished_at, at)
+                  if opts[:seen?], do: Map.put(attrs, :seen_at, at), else: attrs
+                else
+                  attrs
+                end
+              else
+                attrs
+              end
+
+            updated = row |> Ecto.Changeset.change(attrs) |> Repo.update!()
+            if stored != row.state, do: snooze_follows(updated)
+
+            if :output_changed in events,
+              do: Foreman.QueuedNotes.observe_target(updated.id, now: at)
+
+            changed(updated)
+            {:ok, updated}
+          else
+            {:ok, row}
+          end
+
+        _ ->
+          {:ok, nil}
+      end
+    end)
   end
 
   defp listed(panes, %{pane_id: pane}) when is_binary(pane),
@@ -664,17 +995,23 @@ defmodule Foreman.AgentSessions do
         server = Map.get(payload, "tmux_server", "default")
         pane = if server, do: pane(payload["window"])
 
-        claim(name, server || "default", pane, %{
-          kind: "build",
-          harness: payload["harness"],
-          model: payload["model"],
-          conversation_id: text(payload["pi_session"]),
-          workdir: payload["workdir"],
-          branch: payload["branch"],
-          project: repo,
-          ticket: id,
-          parent_id: parent && parent.id
-        })
+        claim(
+          name,
+          server || "default",
+          pane,
+          %{
+            kind: "build",
+            harness: payload["harness"],
+            model: payload["model"],
+            conversation_id: text(payload["pi_session"]),
+            workdir: payload["workdir"],
+            branch: payload["branch"],
+            project: repo,
+            ticket: id,
+            parent_id: parent && parent.id
+          },
+          :launch
+        )
     end
   end
 
@@ -697,7 +1034,7 @@ defmodule Foreman.AgentSessions do
 
   # Same live name on the same server and pane (or no pane yet) is the same session:
   # update it, keeping fields already known. Otherwise the older claim ends.
-  defp claim(name, server, pane, fields) do
+  defp claim(name, server, pane, fields, event \\ :register) do
     now = now()
 
     live = live_by_name(name)
@@ -712,7 +1049,17 @@ defmodule Foreman.AgentSessions do
           |> Map.new()
           |> Map.merge(%{last_seen_at: now, pane_id: pane || current})
 
-        row |> AgentSession.changeset(changes) |> Repo.update!()
+        changeset = AgentSession.changeset(row, changes)
+
+        changeset =
+          if event == :launch and row.state == "starting" and is_nil(row.finish_phase) do
+            {phase, []} = SessionFinish.step(:ready, :launch, %{})
+            Ecto.Changeset.change(changeset, finish_phase: SessionFinish.dump(phase))
+          else
+            changeset
+          end
+
+        Repo.update!(changeset)
 
       _ ->
         if live, do: end_session(live, now)
@@ -725,7 +1072,8 @@ defmodule Foreman.AgentSessions do
               pane_id: pane,
               started_at: now,
               last_seen_at: now
-            })
+            }),
+            event
           )
 
         row
@@ -825,8 +1173,7 @@ defmodule Foreman.AgentSessions do
         where:
           is_nil(s.ended_at) and
             (s.tmux_server == "default" or
-               (s.tmux_server in ^same_servers("default") and s.kind == "build")),
-        select: %{id: s.id, name: s.name, pane_id: s.pane_id, last_seen_at: s.last_seen_at}
+               (s.tmux_server in ^same_servers("default") and s.kind == "build"))
     )
   end
 
@@ -855,18 +1202,47 @@ defmodule Foreman.AgentSessions do
   end
 
   @doc """
+  A tmux restart (spec decision 2): ends a live row read before the listing with
+  `pane_gone` and the reason `restart`, under the name and row locks, in one update that
+  also clears the pane id: it belongs to the old server, and a new server can list it
+  again for another pane, so a single Resume would refuse with `:still_open`. Returns
+  `{:ok, row_before_the_end}`, or `:unchanged` when the row was ended or claimed again
+  since it was read. The capture effect is not run: the pane is gone with its server.
+  Run it inside a transaction (`Foreman.RestartBatches.restart/3`).
+  """
+  def end_in_restart(%AgentSession{} = row, at) do
+    lock(row.name)
+
+    case Repo.one(
+           from s in AgentSession,
+             where: s.id == ^row.id and is_nil(s.ended_at),
+             lock: "FOR UPDATE"
+         ) do
+      %AgentSession{} = current when current.last_seen_at == row.last_seen_at ->
+        case step(current, :pane_gone, at: at, end_reason: "restart", forget_pane: true) do
+          {:ok, %AgentSession{ended_at: %DateTime{}}, _effects} -> {:ok, current}
+          _ -> :unchanged
+        end
+
+      _ ->
+        :unchanged
+    end
+  end
+
+  @doc """
   Where to reach a row in tmux: a board session's planning window (the board's own
   delivery checks it), else its pane, else its window name.
   """
   def target(%AgentSession{tmux_server: "board"} = row) do
-    window =
-      Repo.one(from p in PlanningSession, where: p.agent_session_id == ^row.id, select: p.window)
-
-    %{server: :board, target: window || row.pane_id || row.name, harness: row.harness}
+    %{server: :board, target: board_window(row) || row.pane_id || row.name, harness: row.harness}
   end
 
   def target(%AgentSession{} = row),
     do: %{server: :default, target: row.pane_id || row.name, harness: row.harness}
+
+  @doc "The tmux window id of a board session's planning session, or nil."
+  def board_window(%AgentSession{id: id}),
+    do: Repo.one(from p in PlanningSession, where: p.agent_session_id == ^id, select: p.window)
 
   def lock(name) when is_binary(name),
     do:

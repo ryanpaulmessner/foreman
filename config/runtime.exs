@@ -55,7 +55,8 @@ if socket = System.get_env("FOREMAN_EXTERNAL_TMUX_SOCKET") do
   config :foreman, external_tmux_socket: socket
 end
 
-# Pi's own session directory override: Resume looks for a build's session file there.
+# Pi's own session directory override: Resume looks for a build's session file there
+# (Pi keeps the files flat in it; see Foreman.AgentSessions.pi_session_file/2).
 if dir = System.get_env("PI_CODING_AGENT_SESSION_DIR") do
   config :foreman, pi_sessions_dir: dir
 end

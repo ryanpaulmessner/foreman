@@ -29,10 +29,18 @@ defmodule Foreman.CoordinatorCLI do
       0
     else
       error ->
-        IO.puts(:stderr, "Coordinator not launched: #{refusal(error)}.")
+        IO.puts(:stderr, "error: Coordinator not launched: #{refusal(error)}.")
+        IO.puts(:stderr, "hint: #{hint(error)}")
         1
     end
   end
+
+  defp hint({:error, :run_inside_tmux}), do: "start tmux, then run foreman coordinator"
+
+  defp hint({_, %{"kind" => "unavailable"}}),
+    do: "check the board at FOREMAN_URL and run through an interactive shell"
+
+  defp hint(_), do: "foreman coordinator"
 
   defp refusal({:error, :usage}), do: refusal_reason("invalid_coordinator_mode")
   defp refusal({:error, :run_inside_tmux}), do: "run this command inside tmux"

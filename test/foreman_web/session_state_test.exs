@@ -11,6 +11,71 @@ defmodule ForemanWeb.SessionStateTest do
   defp facts(attrs), do: Map.merge(%{kind: "build", open_cards: 0, state_at: @five_ago}, attrs)
   defp view(attrs), do: SessionState.view(facts(attrs), @now)
 
+  test "Done is an unseen idle finish below Waiting and In review" do
+    done = %{state: "idle", finished_at: @five_ago, seen_at: @hour_ago}
+    assert %{label: "Done", second: "finished 5 min ago", at: @five_ago} = view(done)
+    assert view(Map.put(done, :seen_at, nil)).label == "Done"
+    assert view(Map.put(done, :seen_at, @five_ago)).label == "Idle"
+    assert view(Map.put(done, :finished_at, nil)).label == "Idle"
+    assert view(Map.put(done, :open_cards, 1)).label == "Waiting on you"
+    assert view(Map.put(done, :stage, :in_review)).label == "In review"
+    assert view(Map.put(done, :state, "working")).label == "Working"
+    assert view(Map.put(done, :state, "ended")).label == "Ended"
+  end
+
+  for signal <- ["screen", "rule", "title", "report", "activity", nil] do
+    test "a Done row keeps its finish line with no #{inspect(signal)} evidence part" do
+      done = %{
+        state: "idle",
+        finished_at: @five_ago,
+        seen_at: nil,
+        status_signal: unquote(signal)
+      }
+
+      assert %{label: "Done", second: "finished 5 min ago", at: @five_ago} = view(done)
+      assert view(Map.put(done, :seen_at, @now)).label == "Idle"
+    end
+  end
+
+  test "an unreadable Done pane keeps the Done label and says the board cannot read it" do
+    done = %{
+      state: "idle",
+      finished_at: @five_ago,
+      status_signal: "screen",
+      pane_unreadable: true,
+      ended_at: nil,
+      last_seen_at: @five_ago
+    }
+
+    assert %{label: "Done", second: second} = view(done)
+    assert second == "Status from 5 min ago. The board cannot read this pane now."
+  end
+
+  test "screen evidence keeps the review handoff detail" do
+    result =
+      view(%{
+        state: "idle",
+        status_signal: "screen",
+        stage: :reported,
+        round: 2,
+        coordinator: "lead"
+      })
+
+    assert result.second == "Round 2 report · lead reviews · screen"
+  end
+
+  test "screen evidence keeps an unrelated open card's detail" do
+    result = view(%{state: "working", status_signal: "rule", open_cards: 1, card_at: @hour_ago})
+    assert result.second == "1 card · 1 h ago · screen"
+  end
+
+  test "rule evidence preserves a snoozed card's return time" do
+    result = view(%{state: "waiting.permission", status_signal: "rule", snoozed_until: @now})
+    assert result.second =~ "snoozed until"
+    assert result.second =~ "seen on screen"
+    assert result.at == @now
+  end
+
   test "an ISO reset time uses relative time and preserves its hover timestamp" do
     result = view(%{state: "waiting.usage_limit", reset_at: "2026-11-04T14:00:00Z"})
     assert result.second == "Usage limit · resets in 2 h"

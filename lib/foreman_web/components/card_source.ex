@@ -2,8 +2,8 @@ defmodule ForemanWeb.CardSource do
   @moduledoc """
   The card's Asked by row (question cards spec, Decision 14; Sessions spec,
   Decision 21), drawn from `Foreman.RequestSource.view/1`. It names the session
-  once and says if it is live or ended. The session page link and the answer's
-  receiver show when the view carries them.
+  once and says if it is live or ended. The name opens its peek; the answer's
+  receiver shows when the view carries it.
   """
   use ForemanWeb, :html
 
@@ -24,14 +24,18 @@ defmodule ForemanWeb.CardSource do
         </.link>
       <% else %>
         <span>Asked by</span>
-        <.link
+        <button
           :if={@view.link}
+          type="button"
           id={@id <> "-link"}
-          navigate={@view.link}
+          data-peek-id={@view.source.agent_session_id}
+          phx-click={
+            JS.dispatch("foreman:panels", detail: %{event: "peek", id: @view.source.agent_session_id})
+          }
           class="bb-src-name underline-offset-4 hover:underline"
         >
           {@view.name}
-        </.link>
+        </button>
         <span :if={!@view.link} class="bb-src-name">{@view.name}</span>
         <span :if={@view.role} class="bb-sep" aria-hidden="true">·</span>
         <span :if={@view.role}>{@view.role}</span>

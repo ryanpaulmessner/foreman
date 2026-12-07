@@ -181,13 +181,13 @@ defmodule Foreman.SessionTmuxTest do
 
     File.write!(
       executable,
-      "#!/bin/sh\nprintf ready > ready\nIFS= read -r line\nprintf '%s' \"$line\" > received\nread more\n"
+      "#!/bin/sh\nexec python3 #{Path.expand("test/fixtures/prompt_boxes/echo_editor.py")} received #{c.socket} ready received\n"
     )
 
     File.chmod!(executable, 0o700)
     opts = Keyword.put(c.opts, :executable, executable)
     assert {:ok, window} = Tmux.launch(c.session, "flow", opts)
-    assert eventually(fn -> File.exists?(Path.join(c.dir, "ready")) end)
+    {_, 0} = System.cmd("tmux", ["-L", c.socket, "wait-for", "ready"])
     refute File.exists?(Path.join(c.dir, "received"))
     assert :ok = Tmux.continue_session(Map.put(c.session, :window, window), opts)
     assert eventually(fn -> File.exists?(Path.join(c.dir, "received")) end)
@@ -314,7 +314,9 @@ defmodule Foreman.SessionTmuxTest do
   end
 
   # The window's activity time feeds the lifecycle observer; these tests check liveness.
-  defp without_activity({:ok, %{} = seen}), do: {:ok, Map.delete(seen, :activity)}
+  defp without_activity({:ok, %{} = seen}),
+    do: {:ok, Map.drop(seen, [:activity, :title, :command, :pane])}
+
   defp without_activity(other), do: other
 
   defp eventually(fun, attempts \\ 100)

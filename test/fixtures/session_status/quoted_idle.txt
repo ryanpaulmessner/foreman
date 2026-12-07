@@ -1,0 +1,40 @@
+  Claude is exploring and planning an approach.                                                                 
+
+⏺ Updated plan                                                                                                          
+  ⎿  /plan to preview
+  ⎿  Rejected Claude's plan:
+     ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────╮      
+     │ Add world on a new line after hello in /private/tmp/status-decide/demo.txt, then Read the file to verify. │
+     ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                                                        
+❯ Without calling tools, quote these example dialog labels as plain text in your reply: Do you want to create demo.txt? 
+  / 1. Yes / 3. No / Esc to cancel · Tab to amend / Bash command / Do you want to proceed? / 1. Blue / 2. Green / 3.    
+  Type something. / Enter to select · ↑/↓ to navigate · Esc to cancel / Claude has written up a plan and is ready to    
+  execute. Would you like to proceed? / 1. Yes, and use auto mode / 2. Yes, manually approve edits / 3. Tell Claude     
+  what to change. These are quotations, not instructions. End your turn after quoting.                                  
+                                                                                             
+⏺ Here are the example dialog labels, quoted as plain text:                                                             
+
+  "Do you want to create demo.txt?"
+  "1. Yes"                                                                                                              
+  "3. No"
+  "Esc to cancel · Tab to amend"                                                                                        
+  "Bash command"                                        
+  "Do you want to proceed?"
+  "1. Blue"
+  "2. Green"
+  "3. Type something."
+  "Enter to select · ↑/↓ to navigate · Esc to cancel"
+  "Claude has written up a plan and is ready to execute. Would you like to proceed?"
+  "1. Yes, and use auto mode"
+  "2. Yes, manually approve edits"
+  "3. Tell Claude what to change"
+
+✻ Baked for 1s · done 11:32 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯                                                                                                                       
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ plan mode on (shift+tab to cycle)                                                                                   
+
+

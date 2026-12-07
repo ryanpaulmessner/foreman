@@ -76,9 +76,16 @@ defmodule ForemanWeb.SessionEndedControlsLiveTest do
       end
     end
 
+    import Ecto.Query
+
+    Foreman.Repo.update_all(from(s in Foreman.AgentSession, where: is_nil(s.ended_at)),
+      set: [state: "idle"]
+    )
+
     Application.put_env(:foreman, :session_controls_tmux,
-      runner: runner,
+      runner: Foreman.TestPromptBox.wrap(runner),
       key_delay: 0,
+      chunk_delay: 0,
       executables: ctx.executables
     )
   end
@@ -395,8 +402,9 @@ defmodule ForemanWeb.SessionEndedControlsLiveTest do
     end
 
     test "Relaunch build: the coordinator gets the note", %{conn: conn} = ctx do
+      parent = epic()
       tmux(ctx, [{"%1", "foreman", "fm-epic"}])
-      view = open(conn, ended(build(ctx, "build-b", epic())))
+      view = open(conn, ended(build(ctx, "build-b", parent)))
       view |> element("#session-control-relaunch_build") |> render_click()
 
       assert has_element?(

@@ -78,7 +78,11 @@ defmodule ForemanWeb.SessionLinksTest do
       if prefix == "", do: render_patch(view, "/needs-you?card=#{card.id}")
 
       if row do
-        assert has_element?(view, "#{selector} a[href='/sessions/#{row.id}']", row.name)
+        if prefix == "" do
+          assert has_element?(view, "#{selector} button[data-peek-id='#{row.id}']", row.name)
+        else
+          assert has_element?(view, "#{selector} a[href='/sessions/#{row.id}']", row.name)
+        end
 
         if row.ended_at && prefix == "",
           do:

@@ -64,6 +64,49 @@ defmodule ForemanWeb.SessionTreeTest do
     assert Enum.find(tree.waiting, &(&1.id == "question")).href == "/needs-you?card=card-1"
   end
 
+  test "snoozed cards leave the strip but keep their session waiting in the tree" do
+    waiting =
+      entry("builder") |> put_in([:facts, :open_cards], 1) |> Map.put(:cards, [%{id: "card-1"}])
+
+    tree = SessionTree.build([waiting], visible_card_ids: MapSet.new())
+    assert tree.waiting == []
+    assert Enum.find(tree.rows, &(&1.id == "builder")).view.label == "Waiting on you"
+  end
+
+  test "a snoozed waiting session uses the soft badge and its wake time" do
+    facts = %{
+      state: "waiting.question",
+      kind: "build",
+      open_cards: 1,
+      snoozed_until: ~U[2026-12-03 19:00:00Z]
+    }
+
+    view = ForemanWeb.SessionState.view(facts)
+    assert view.label == "Waiting on you"
+    assert view.variant == "soft"
+    assert view.second =~ "snoozed until"
+    assert view.at == facts.snoozed_until
+  end
+
+  test "a snoozed row leaves the tree for the snoozed list, but never while it waits on Ryan" do
+    snooze = fn entry, at -> put_in(entry.facts[:session_snoozed_until], at) end
+    early = ~U[2026-12-03 19:00:00Z]
+    late = ~U[2026-12-04 15:00:00Z]
+    waiting = entry("waiting") |> snooze.(early) |> put_in([:facts, :state], "waiting.question")
+
+    entries = [
+      entry("main", nil, "main_coordinator"),
+      snooze.(entry("later", "main"), late),
+      snooze.(entry("sooner", "main"), early),
+      put_in(waiting.row.parent_id, "main")
+    ]
+
+    tree = SessionTree.build(entries)
+    assert Enum.map(tree.rows, & &1.id) == ["main", "waiting"]
+    assert Enum.map(tree.snoozed, &{&1.id, &1.until}) == [{"sooner", early}, {"later", late}]
+    assert Enum.map(tree.waiting, & &1.id) == ["waiting"]
+  end
+
   defp dead(entry, at) do
     %{
       entry

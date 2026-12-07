@@ -10,6 +10,7 @@ defmodule Foreman.Merge.Record do
     field :requested_by, :string
     field :facts, :map
     field :state, :string
+    field :attempt, :integer, default: 1
     field :error, :string
     field :merge_sha, :string
     field :claimed_at, :utc_datetime_usec

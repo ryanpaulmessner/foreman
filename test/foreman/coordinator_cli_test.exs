@@ -5,7 +5,7 @@ defmodule Foreman.CoordinatorCLITest do
 
   test "invalid arguments print a plain instruction and exit nonzero" do
     assert capture_io(:stderr, fn -> assert CoordinatorCLI.run(["--bad"]) == 1 end) ==
-             "Coordinator not launched: use foreman coordinator [--fresh | --adopt <uuid>].\n"
+             "error: Coordinator not launched: use foreman coordinator [--fresh | --adopt <uuid>].\nhint: foreman coordinator\n"
   end
 
   test "missing tmux and unavailable service are readable nonzero refusals" do
@@ -14,14 +14,14 @@ defmodule Foreman.CoordinatorCLITest do
     on_exit(fn -> if old, do: System.put_env("TMUX", old) end)
 
     assert capture_io(:stderr, fn -> assert CoordinatorCLI.run([]) == 1 end) ==
-             "Coordinator not launched: run this command inside tmux.\n"
+             "error: Coordinator not launched: run this command inside tmux.\nhint: start tmux, then run foreman coordinator\n"
 
     assert capture_io(:stderr, fn ->
              assert CoordinatorCLI.run(["--adopt", "1edc88cf-b665-4ce3-adc4-f1bd434c64f2"],
                       url: "https://invalid"
                     ) == 1
            end) ==
-             "Coordinator not launched: foreman is unavailable; check the service and CLI authentication.\n"
+             "error: Coordinator not launched: foreman is unavailable; check the service and CLI authentication.\nhint: check the board at FOREMAN_URL and run through an interactive shell\n"
   end
 
   test "server refusals print sentences rather than inspected transport tuples" do
@@ -64,7 +64,7 @@ defmodule Foreman.CoordinatorCLITest do
                         ["--adopt", "1edc88cf-b665-4ce3-adc4-f1bd434c64f2"],
                         opts
                       ) == 1
-             end) == "Coordinator not launched: #{message}.\n"
+             end) == "error: Coordinator not launched: #{message}.\nhint: foreman coordinator\n"
     end
   end
 

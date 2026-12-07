@@ -59,7 +59,7 @@ stateDiagram-v2
 | starting | register | invalid |  |
 | starting | continue | invalid |  |
 | starting | focus | stay | show(pane) |
-| starting | message | invalid |  |
+| starting | message | stay | queue(message) |
 | starting | resume_on_model | invalid |  |
 | starting | model_resume_failed | -> ended |  |
 | starting | park [parkable?] | -> parked | save(capture), close(pane) |
@@ -84,7 +84,7 @@ stateDiagram-v2
 | working | register | invalid |  |
 | working | continue | invalid |  |
 | working | focus | stay | show(pane) |
-| working | message | invalid |  |
+| working | message | stay | queue(message) |
 | working | resume_on_model | invalid |  |
 | working | model_resume_failed | invalid |  |
 | working | park [parkable?] | -> parked | save(capture), close(pane) |
@@ -109,7 +109,7 @@ stateDiagram-v2
 | idle | register | invalid |  |
 | idle | continue | invalid |  |
 | idle | focus | stay | show(pane) |
-| idle | message | stay | send(message) |
+| idle | message | stay | queue(message) |
 | idle | resume_on_model | invalid |  |
 | idle | model_resume_failed | invalid |  |
 | idle | park [parkable?] | -> parked | save(capture), close(pane) |
@@ -134,7 +134,7 @@ stateDiagram-v2
 | waiting_question | register | invalid |  |
 | waiting_question | continue | invalid |  |
 | waiting_question | focus | stay | show(pane) |
-| waiting_question | message | stay | send(message) |
+| waiting_question | message | stay | queue(message) |
 | waiting_question | resume_on_model | invalid |  |
 | waiting_question | model_resume_failed | invalid |  |
 | waiting_question | park [parkable?] | -> parked | save(capture), close(pane) |
@@ -159,7 +159,7 @@ stateDiagram-v2
 | waiting_permission | register | invalid |  |
 | waiting_permission | continue | invalid |  |
 | waiting_permission | focus | stay | show(pane) |
-| waiting_permission | message | invalid |  |
+| waiting_permission | message | stay | queue(message) |
 | waiting_permission | resume_on_model | invalid |  |
 | waiting_permission | model_resume_failed | invalid |  |
 | waiting_permission | park [parkable?] | -> parked | save(capture), close(pane) |
@@ -184,7 +184,7 @@ stateDiagram-v2
 | waiting_usage_limit | register | invalid |  |
 | waiting_usage_limit | continue | stay | send(continue) |
 | waiting_usage_limit | focus | stay | show(pane) |
-| waiting_usage_limit | message | invalid |  |
+| waiting_usage_limit | message | stay | queue(message) |
 | waiting_usage_limit | resume_on_model [model_fallback?] | -> starting | save(capture), stop(process), resume(model) |
 | waiting_usage_limit | resume_on_model | invalid |  |
 | waiting_usage_limit | model_resume_failed | invalid |  |
