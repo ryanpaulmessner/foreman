@@ -39,7 +39,11 @@ defmodule ForemanWeb.CardQuestionLine do
       id={@dom <> "-waiting-" <> @id}
       kind={:info}
     >
-      Waiting to send: {@name} is working.
+      <%= if Foreman.QueuedNotes.hold_reason(@note) == :prompt_text do %>
+        Waiting to send: {@name} has text in its prompt.
+      <% else %>
+        Waiting to send: {@name} is working.
+      <% end %>
       <Button.button
         :if={@note.state == "waiting"}
         id={@dom <> "-cancel-" <> @id}
