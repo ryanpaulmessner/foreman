@@ -2,7 +2,7 @@
 id: fm-eww.5
 title: "A real restart on a test socket"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: ["fm-eww.2","fm-eww.4"]
