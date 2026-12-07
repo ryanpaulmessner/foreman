@@ -28,3 +28,6 @@ Done by the coordinator with Ryan, not by a Pi build.
 
 - [ ] The walkthrough file and its recording are in this ticket's evidence folder, and every step passes.
 - [ ] Ryan's notes on the five card answers are in the evidence folder, and a follow-up ticket exists for each problem he names.
+
+## Notes
+- 2026-12-07 claude: Chore card 807c9c0f was pressed Done on 2026-12-07 about 20 min after it was posted, with no note. Ticket stays open: the walkthrough is not done and there are no notes on five card answers.

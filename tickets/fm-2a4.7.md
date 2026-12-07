@@ -25,3 +25,6 @@ The outside check of the spec. It is done by the coordinator with Ryan, not by a
 
 - [ ] Ryan's notes and the board's times for each case are in this ticket's evidence folder.
 - [ ] No more than one wrong mark in ten, or a follow-up ticket exists for each cause found.
+
+## Notes
+- 2026-12-07 claude: Chore card 933458a4 was pressed Done on 2026-12-07 about 20 min after it was posted, with no note. Not half a day of use; ticket stays open until Ryan gives notes or says to close.
