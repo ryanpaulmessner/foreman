@@ -2,7 +2,7 @@
 id: fm-ekd
 title: "Try-it gate: accept a merge of the base when the branch's own page files did not change since the tried commit"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []

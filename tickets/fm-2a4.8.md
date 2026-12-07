@@ -2,7 +2,7 @@
 id: fm-2a4.8
 title: "Done strip card cuts the finish time at phone width"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []

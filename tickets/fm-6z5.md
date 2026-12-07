@@ -2,7 +2,7 @@
 id: fm-6z5
 title: "Push card is refused with try_it_diff_failed when the local repo has not fetched the base"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []
