@@ -2,7 +2,7 @@
 id: fm-1gs
 title: "Flaky test: a quiet pane goes working to idle (real tmux race under load)"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []
