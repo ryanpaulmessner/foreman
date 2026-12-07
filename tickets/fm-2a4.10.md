@@ -2,7 +2,7 @@
 id: fm-2a4.10
 title: "Done strip card: hover title is a raw ISO time; long names have no hover title"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []

@@ -2,7 +2,7 @@
 id: fm-2a4.9
 title: "Waiting strip cards cut their text at phone width"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []
