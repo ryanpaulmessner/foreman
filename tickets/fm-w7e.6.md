@@ -33,3 +33,4 @@ The outside check of the spec: one hour of the board against the real panes.
 
 ## Notes
 - 2026-12-02 claude: Also waits on skills ticket sk-uya (Pi builds report their state); a cross-repo edge cannot be a blocked_by.
+- 2026-12-07 claude: 2026-12-07: part 1 done on the live board: 60 comparisons, 59 agree, 1 differs (fm-w7e.9). Report: builds/fm-w7e.6/report.md. The four timings are still to do, on scratch sessions.
