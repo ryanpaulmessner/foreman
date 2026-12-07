@@ -1034,7 +1034,7 @@ defmodule ForemanWeb.SessionsLive do
                 <span
                   id={"done-time-#{item.id}"}
                   class="text-xs text-foreground-softer truncate"
-                  title={ForemanWeb.SnoozeUI.full_time(item.row.finished_at)}
+                  title={ForemanWeb.RelativeTime.full(item.row.finished_at)}
                 >
                   {item.view.second}
                 </span>

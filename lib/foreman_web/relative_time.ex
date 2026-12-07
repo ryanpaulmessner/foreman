@@ -1,11 +1,15 @@
 defmodule ForemanWeb.RelativeTime do
-  @moduledoc "Compact relative UTC timestamps for board status labels."
+  @moduledoc "Compact relative UTC timestamps for board status labels, and the full time for their hover."
   def format(time, now \\ DateTime.utc_now()) do
     case span(time, now) do
       nil -> "just now"
       span -> span <> " ago"
     end
   end
+
+  @doc "The full time for a hover title, such as `Monday, December 7, 2026 at 09:04 CST`."
+  def full(at, zone \\ Foreman.Snoozes.timezone()),
+    do: at |> DateTime.shift_zone!(zone) |> Calendar.strftime("%A, %B %-d, %Y at %H:%M %Z")
 
   @doc "How long since `time`, for lines such as `for 5 min`."
   def duration(time, now \\ DateTime.utc_now()), do: span(time, now) || "under 1 min"

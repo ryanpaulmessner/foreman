@@ -7,17 +7,13 @@ defmodule ForemanWeb.SnoozeUI do
   def clock(at, zone \\ timezone()),
     do: at |> DateTime.shift_zone!(zone) |> Calendar.strftime("%H:%M")
 
-  @doc "The full time for a hover title, such as `Monday, December 7, 2026 at 09:04 CST`."
-  def full_time(at, zone \\ timezone()),
-    do: at |> DateTime.shift_zone!(zone) |> Calendar.strftime("%A, %B %-d, %Y at %H:%M %Z")
-
   attr :at, :any, required: true
 
   def time(assigns) do
     ~H"""
     <time
       datetime={DateTime.to_iso8601(@at)}
-      title={full_time(@at)}
+      title={ForemanWeb.RelativeTime.full(@at)}
     >
       {clock(@at)}
     </time>
