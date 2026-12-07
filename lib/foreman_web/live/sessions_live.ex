@@ -489,31 +489,34 @@ defmodule ForemanWeb.SessionsLive do
     |> refresh()
   end
 
+  @doc "The sessions the tree draws, in its order, as `{id, done?}`: the `n` key's Done order."
+  def page_order do
+    tree = SessionTree.build(entries(false), visible_card_ids: visible_card_ids())
+    for item <- tree.rows, not item.group, do: {item.id, item.view.label == "Done"}
+  end
+
+  defp entries(unreadable?) do
+    Repo.all(AgentSession)
+    |> Enum.map(fn row ->
+      %{
+        row: row,
+        facts: Map.put(AgentSessions.label_facts(row), :pane_unreadable, unreadable?),
+        cards: AgentSessions.open_cards(row.id)
+      }
+    end)
+  end
+
+  defp visible_card_ids, do: MapSet.new(Foreman.Requests.pending_visible(), & &1.id)
+
   defp refresh(socket) do
     socket = refresh_note_results(socket)
     pinned = AgentSessions.pinned()
-
-    entries =
-      Repo.all(AgentSession)
-      |> Enum.map(fn row ->
-        %{
-          row: row,
-          facts:
-            Map.put(
-              AgentSessions.label_facts(row),
-              :pane_unreadable,
-              socket.assigns.connection == :tmux_error
-            ),
-          cards: AgentSessions.open_cards(row.id)
-        }
-      end)
-
-    visible_card_ids = MapSet.new(Foreman.Requests.pending_visible(), & &1.id)
+    entries = entries(socket.assigns.connection == :tmux_error)
 
     tree =
       SessionTree.build(entries,
         show_ended: socket.assigns.ended == :expanded,
-        visible_card_ids: visible_card_ids
+        visible_card_ids: visible_card_ids()
       )
 
     waiting_builds = MapSet.new(tree.waiting, & &1.id)

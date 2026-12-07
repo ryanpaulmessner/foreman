@@ -35,6 +35,15 @@ defmodule Foreman.KeysTest do
            ]
   end
 
+  test "the Keys list's picker filters are the picker's chips, d included" do
+    assert Enum.map(Foreman.Keys.picker_filters(), &{&1.label, &1.description}) == [
+             {"w then Space", "Only Waiting sessions"},
+             {"d then Space", "Only Done sessions"},
+             {"k then Space", "Only Working sessions"},
+             {"i then Space", "Only Idle sessions"}
+           ]
+  end
+
   test "a prefix is consumed by the next key or reset on typing" do
     assert Foreman.Keys.step(:ready, :prefix, %{}) == {:go, []}
     assert Foreman.Keys.step(:go, :key, %{}) == {:ready, []}

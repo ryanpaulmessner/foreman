@@ -4,7 +4,7 @@ defmodule Foreman.Picker do
   rows.
 
   An item is `%{key, type, status, fields}`: `type` is `:session`, `:card` or `:page`,
-  `status` is a session's status group (`:waiting`, `:working`, `:idle`) or nil, and
+  `status` is a session's status group (`:waiting`, `:done`, `:working`, `:idle`) or nil, and
   `fields` is a keyword list of the texts the box matches, the first one being the row's
   name (a session's name, a card's question, a page's name).
 
@@ -17,27 +17,26 @@ defmodule Foreman.Picker do
 
   @statuses [
     %{key: "w", status: :waiting, label: "Waiting"},
+    %{key: "d", status: :done, label: "Done"},
     %{key: "k", status: :working, label: "Working"},
     %{key: "i", status: :idle, label: "Idle"}
   ]
-  @group_order [:waiting, :working, :idle]
+  @group_order [:waiting, :done, :working, :idle]
   @type_order [:session, :card, :page]
   @name_fields [:name, :question]
   @max_length 300
 
-  @doc "The status filters, in chip order. The later `d` (Done) chip adds one entry."
+  @doc "The status filters, in chip order."
   def statuses, do: @statuses
 
   def status_for_key(key), do: Enum.find_value(@statuses, &(&1.key == key && &1.status))
 
   def status_label(status), do: Enum.find_value(@statuses, &(&1.status == status && &1.label))
 
-  @doc """
-  A session's status group from its shared state label (`ForemanWeb.SessionState`). A Done
-  session is in the Idle group until the Done group exists.
-  """
+  @doc "A session's status group from its shared state label (`ForemanWeb.SessionState`)."
   def status("Waiting on you"), do: :waiting
-  def status(label) when label in ["Idle", "In review", "Done"], do: :idle
+  def status("Done"), do: :done
+  def status(label) when label in ["Idle", "In review"], do: :idle
   def status(_), do: :working
 
   @doc "Sessions by status group and name, then cards and pages in their given order."
