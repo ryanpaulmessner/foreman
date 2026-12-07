@@ -1,0 +1,46 @@
+{
+  "intro": "At phone width, the cards in the Waiting on you strip on Sessions cut the session name and wait time (\"build-the-...\"). Now the Waiting and Done strips share one phone rule: the cards start below the Tree/Grid switch and their text wraps instead of being cut. On every width, a strip card's name carries the full name as a hover title, and the Done card's finish time has the full time on hover (\"Monday, December 7, 2026 at 12:48 CST\") instead of an ISO string. Desktop and tablet look the same as before; the recorder runs at 1440x900 only, so the phone view is in a separate 390x844 video (evidence/phone-390/).",
+  "seed": [
+    "cd /Users/ryanmessner/dev/foreman-worktrees/strip-polish && . /private/tmp/strip-polish/preview-env.sh && mix run --no-start /private/tmp/strip-polish/seed.exs many"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions",
+      "changed": "",
+      "do": [
+        "goto /sessions",
+        "wait #waiting-strip",
+        "wait #done-strip"
+      ],
+      "see": "Waiting on you 4 and Done 5, above All sessions.",
+      "check": "#done-sessions"
+    },
+    {
+      "say": "Read the Waiting cards",
+      "changed": "On a phone each Waiting card shows its full name and wait time, on more lines if needed. On this desktop width it looks the same as before.",
+      "do": [
+        "wait #waiting-sessions span[title='wait-just-now']:has-text('just now')"
+      ],
+      "see": "A Waiting card reads \"wait-just-now · just now\" in full.",
+      "check": "#waiting-sessions span[title='wait-three-hours']:has-text('3 h ago')"
+    },
+    {
+      "say": "Hover the long Waiting name",
+      "changed": "The name line of a Waiting card now has the full session name as its hover title.",
+      "do": [
+        "wait #waiting-sessions span[title='build-the-very-long-session-name-for-the-waiting-strip-on-a-phone']"
+      ],
+      "see": "The long name is cut on desktop; hovering it shows the full name.",
+      "check": "#waiting-sessions span[title='build-the-very-long-session-name-for-the-waiting-strip-on-a-phone']"
+    },
+    {
+      "say": "Hover a Done card",
+      "changed": "The Done card's name has the full name on hover, and its finish time shows the full time in words instead of an ISO string.",
+      "do": [
+        "wait #done-sessions span[title='build-the-very-long-session-name-for-the-sessions-done-strip-on-a-phone']"
+      ],
+      "see": "Hovering \"finished 12 d ago\" shows the full time in words, such as \"Wednesday, November 25, 2026 at 12:52 CST\".",
+      "check": "#done-sessions span[id^='done-time-'][title*=', 2026 at ']:has-text('finished 12 d ago')"
+    }
+  ]
+}
