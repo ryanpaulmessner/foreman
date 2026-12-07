@@ -75,7 +75,7 @@ defmodule ForemanWeb.SessionDoneLiveTest do
       assert has_element?(view, "##{unquote(mode)}-state-#{review.id}-label", "In review")
       assert has_element?(view, "##{unquote(mode)}-state-#{old.id}-label", "Idle")
       assert has_element?(view, "#done-strip h2", "Done 1")
-      assert has_element?(view, "#done-sessions.bb-session-done-list > #done-#{done.id}")
+      assert has_element?(view, "#done-sessions.bb-session-waiting > #done-#{done.id}")
       refute has_element?(view, "#done-#{review.id}")
       assert has_element?(view, "#waiting-strip h2", "Waiting on you 1")
 
@@ -118,6 +118,30 @@ defmodule ForemanWeb.SessionDoneLiveTest do
       render_hook(view, "restore-collapse", %{ids: [parent.id]})
       assert has_element?(view, "##{prefix}collapse-#{parent.id}[aria-expanded='true']")
     end
+  end
+
+  test "strip cards carry the full name and a human finish time on hover", %{conn: conn} do
+    long = String.duplicate("long-session-name-", 4) <> "end"
+    finished = ~U[2026-12-07 15:04:05.123456Z]
+
+    done =
+      idle(long)
+      |> Ecto.Changeset.change(finished_at: finished)
+      |> Repo.update!()
+
+    waiting = agent_session(name: long <> "-waiting")
+    AgentSessions.fire(waiting, :asked)
+    {:ok, view, _} = live(conn, "/sessions")
+
+    assert has_element?(view, "#done-name-#{done.id}[title='#{long}']", long)
+
+    assert has_element?(
+             view,
+             "#done-time-#{done.id}[title='Monday, December 7, 2026 at 09:04 CST']"
+           )
+
+    refute view |> element("#done-time-#{done.id}") |> render() =~ "2026-12-07T"
+    assert has_element?(view, "#waiting-name-#{waiting.id}[title='#{long}-waiting']", long)
   end
 
   for mode <- [:tree, :grid] do
