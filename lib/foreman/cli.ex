@@ -376,6 +376,8 @@ defmodule Foreman.CLI do
 
   defp diagnostics(%{"kind" => "saved"}), do: :ok
   defp diagnostics(body) when not is_map_key(body, "kind"), do: :ok
+  # A card read back by wait has its own "kind" (decision, push, …) and no message.
+  defp diagnostics(body) when not is_map_key(body, "message"), do: :ok
 
   defp diagnostics(body) do
     IO.puts(:stderr, "error: #{body["message"]}")
