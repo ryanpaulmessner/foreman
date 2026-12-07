@@ -57,6 +57,23 @@ defmodule Foreman.SessionResumeTest do
 
   defp ended(row), do: AgentSessions.end_session(row)
 
+  # A main coordinator row as the board's own launch writes it: board server, no pane id.
+  defp board_coordinator,
+    do:
+      agent_session(%{
+        name: "coordinator",
+        kind: "main_coordinator",
+        harness: "claude",
+        tmux_server: "board",
+        pane_id: nil
+      })
+
+  # The board's tmux socket; "default" makes it the same server as the default socket.
+  defp board_socket(socket) do
+    Application.put_env(:foreman, :planning_tmux_socket, socket)
+    on_exit(fn -> Application.delete_env(:foreman, :planning_tmux_socket) end)
+  end
+
   defp resumable_build(ctx, parent, attrs \\ %{}) do
     dir = worktree(ctx, Map.get(attrs, :name, "build-a"))
     id = Ecto.UUID.generate()
@@ -79,14 +96,23 @@ defmodule Foreman.SessionResumeTest do
     )
   end
 
-  # A stand-in tmux: list-panes answers `panes` (`{pane, session, name}`), new panes are
-  # `%42`, and every call is sent to the test.
+  # A stand-in tmux: list-panes answers `panes` (`{pane, session, name}`, or with the
+  # window's `@foreman-session` tag and the pane's `@build` tag), new panes are `%42`,
+  # and every call is sent to the test.
   defp runner(panes, fail \\ []) do
     test = self()
 
     listing =
-      Enum.map_join(panes, "\n", fn {pane, session, name} ->
-        Enum.join([pane, "@1", session, name, "1", "", "", "1", "2", "0", "0,0"], "\t")
+      Enum.map_join(panes, "\n", fn pane ->
+        {pane, session, name, tag, build, window} =
+          case pane do
+            {pane, session, name} -> {pane, session, name, "", "", "@1"}
+            {pane, session, name, tag} -> {pane, session, name, tag, "", "@1"}
+            {pane, session, name, tag, build} -> {pane, session, name, tag, build, "@1"}
+            {_, _, _, _, _, _} = full -> full
+          end
+
+        Enum.join([pane, window, session, name, "1", build, tag, "1", "2", "0", "0,0"], "\t")
       end)
 
     fn "tmux", args, _ ->
@@ -363,6 +389,97 @@ defmodule Foreman.SessionResumeTest do
       assert command =~ "FOREMAN_PARENT='\\''fm-epic'\\''"
 
       assert ["-N", "-L", "default", "set-option", "-p", "-t", "%42", "@build", "build-a"] in calls
+    end
+
+    test "a coordinator the board started (no pane id): a Pi build splits its tagged window (fm-eww.7)",
+         ctx do
+      board_socket("default")
+      parent = board_coordinator()
+      row = ended(resumable_build(ctx, parent))
+
+      panes = [
+        {"%3", "foreman", "keeper"},
+        {"%8", "coordinator", "coordinator", parent.id, "other-build"},
+        {"%7", "coordinator", "coordinator", parent.id}
+      ]
+
+      assert {:ok, %{pane_id: "%42"}} = SessionResume.resume(row, opts(ctx, panes))
+      assert ["-N", "-L", "default", "split-window", "-d", "-h", "-t", "%7" | _] = opened(calls())
+    end
+
+    test "a board-started coordinator: its planning session's current window wins over an older tagged one",
+         ctx do
+      board_socket("default")
+      parent = board_coordinator()
+
+      Repo.insert!(%Foreman.PlanningSession{
+        project: "__foreman__",
+        ticket: "coordinator",
+        session_id: parent.id,
+        agent_session_id: parent.id,
+        window: "@2",
+        workdir: ctx.root,
+        state: :running,
+        launched_at: DateTime.utc_now()
+      })
+
+      row = ended(resumable_build(ctx, parent))
+
+      panes = [
+        {"%7", "coordinator", "coordinator", parent.id, "", "@1"},
+        {"%9", "coordinator", "coordinator", parent.id, "", "@2"}
+      ]
+
+      assert {:ok, _} = SessionResume.resume(row, opts(ctx, panes))
+      assert ["-N", "-L", "default", "split-window", "-d", "-h", "-t", "%9" | _] = opened(calls())
+    end
+
+    test "a board-started coordinator on another tmux server: the build keeps its own window",
+         ctx do
+      board_socket("foreman")
+      parent = board_coordinator()
+      row = ended(resumable_build(ctx, parent))
+      panes = [{"%3", "foreman", "keeper"}, {"%7", "coordinator", "coordinator", parent.id}]
+
+      assert {:ok, _} = SessionResume.resume(row, opts(ctx, panes))
+
+      assert ["-N", "-L", "default", "new-window", "-d", "-t", "=foreman:", "-n", "build-a" | _] =
+               opened(calls())
+    end
+
+    test "a board-started coordinator that is not live: the build keeps its own window", ctx do
+      board_socket("default")
+      parent = board_coordinator() |> ended()
+      row = ended(resumable_build(ctx, parent))
+      panes = [{"%3", "foreman", "keeper"}, {"%7", "coordinator", "coordinator", parent.id}]
+
+      assert {:ok, _} = SessionResume.resume(row, opts(ctx, panes))
+
+      assert ["-N", "-L", "default", "new-window", "-d", "-t", "=foreman:", "-n", "build-a" | _] =
+               opened(calls())
+    end
+
+    test "under a board-started coordinator, only a Pi build on the default server moves",
+         ctx do
+      board_socket("default")
+      parent = board_coordinator()
+      panes = [{"%3", "foreman", "keeper"}, {"%7", "coordinator", "coordinator", parent.id}]
+
+      # A Claude build keeps today's window in the project's session.
+      claude_build =
+        ended(resumable_build(ctx, parent, %{harness: "claude", conversation_id: "c-1"}))
+
+      assert {:ok, _} = SessionResume.resume(claude_build, opts(ctx, panes))
+
+      assert ["-N", "-L", "default", "new-window", "-d", "-t", "=foreman:", "-n", "build-a" | _] =
+               opened(calls())
+
+      # A build stored on the board's server would retag the coordinator's window.
+      board_build =
+        ended(resumable_build(ctx, parent, %{name: "build-b", tmux_server: "board"}))
+
+      assert {:ok, _} = SessionResume.resume(board_build, opts(ctx, panes))
+      refute Enum.any?(calls(), &("split-window" in &1))
     end
 
     test "a Pi build whose coordinator is dead: a new window with its name in the project's session",
@@ -830,6 +947,97 @@ defmodule Foreman.SessionResumeTest do
 
       assert "#{pane} build-a" in String.split(out, "\n", trim: true)
       assert "#{ctx.coord} " in String.split(out, "\n", trim: true)
+    end
+
+    # The main coordinator through the board's own launch ("Start main coordinator").
+    defp board_launch(ctx) do
+      board_socket(ctx.socket)
+      dir = worktree(ctx, "coord")
+
+      assert {:ok, planning} =
+               Foreman.Sessions.launch_coordinator(:fresh,
+                 executable: ctx.stubs["claude"],
+                 workdir: dir
+               )
+
+      wait_for(ctx, "claude")
+      row = AgentSessions.get(planning.session_id)
+      assert %{kind: "main_coordinator", tmux_server: "board", pane_id: nil} = row
+      {row, planning.window}
+    end
+
+    defp window_of(ctx, pane) do
+      {out, 0} = ctx.tmux.(["display-message", "-p", "-t", pane, "\#{window_id}"])
+      String.trim(out)
+    end
+
+    defp banner_controls(ctx) do
+      Application.put_env(:foreman, :session_controls_tmux,
+        runner: &System.cmd/3,
+        executables: ctx.stubs
+      )
+
+      on_exit(fn -> Application.delete_env(:foreman, :session_controls_tmux) end)
+    end
+
+    test "fm-eww.7: Pi builds under a board-started coordinator open in its window (single and banner Resume)",
+         ctx do
+      {parent, window} = board_launch(ctx)
+      single = ended(resumable_build(ctx, parent, %{pane_id: nil}))
+
+      assert {:ok, %{pane_id: pane}} =
+               SessionResume.resume(single, runner: &System.cmd/3, executables: ctx.stubs)
+
+      assert ["--session-id", _ | _] = wait_for(ctx, "pi")
+      assert window_of(ctx, pane) == window
+
+      banner_controls(ctx)
+      banner = resumable_build(ctx, parent, %{name: "build-b", pane_id: nil})
+      {:ok, _} = Foreman.RestartBatches.restart([banner], ctx.socket, DateTime.utc_now())
+
+      assert {:ok, %{pane_id: pane_b}} =
+               Foreman.RestartResume.launch(AgentSessions.get(banner.id))
+
+      assert ["--session-id", _ | _] = wait_for(ctx, "pi")
+      assert window_of(ctx, pane_b) == window
+
+      {out, 0} = ctx.tmux.(["list-panes", "-t", window, "-F", "\#{@build}"])
+      assert Enum.sort(String.split(out, "\n", trim: true)) == ["build-a", "build-b"]
+
+      # The coordinator's window still names the coordinator, so the board still finds it.
+      {tag, 0} = ctx.tmux.(["show-options", "-w", "-v", "-t", window, "@foreman-session"])
+      assert String.trim(tag) == parent.id
+    end
+
+    test "fm-eww.7: a board-started coordinator that is not live keeps today's own window",
+         ctx do
+      {parent, window} = board_launch(ctx)
+      parent |> ended()
+      row = ended(resumable_build(ctx, parent, %{pane_id: nil}))
+
+      assert {:ok, %{pane_id: pane}} =
+               SessionResume.resume(row, runner: &System.cmd/3, executables: ctx.stubs)
+
+      wait_for(ctx, "pi")
+      refute window_of(ctx, pane) == window
+      {name, 0} = ctx.tmux.(~w(display-message -p -t #{pane} #{"\#{window_name}"}))
+      assert String.trim(name) == "build-a"
+    end
+
+    test "fm-eww.6: after a restart where a new pane gets the same id, the single Resume starts it",
+         ctx do
+      # The row's old pane id is now another pane's (the new server's) id.
+      row = resumable_build(ctx, nil, %{pane_id: ctx.coord})
+      {:ok, _} = Foreman.RestartBatches.restart([row], ctx.socket, DateTime.utc_now())
+
+      assert {:ok, %{pane_id: pane, ended_at: nil}} =
+               SessionResume.resume(AgentSessions.get(row.id),
+                 runner: &System.cmd/3,
+                 executables: ctx.stubs
+               )
+
+      assert ["--session-id", _ | _] = wait_for(ctx, "pi")
+      refute pane == ctx.coord
     end
 
     test "Claude: --resume <id> in its workdir, in a new window with its name", ctx do

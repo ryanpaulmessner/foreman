@@ -300,6 +300,7 @@ defmodule Foreman.AgentSessions do
                 ),
               ended_from: if(live?, do: nil, else: row.state)
             )
+            |> Ecto.Changeset.change(if(opts[:forget_pane], do: [pane_id: nil], else: []))
             |> Repo.update!()
 
           snooze_follows(row)
@@ -1197,7 +1198,9 @@ defmodule Foreman.AgentSessions do
 
   @doc """
   A tmux restart (spec decision 2): ends a live row read before the listing with
-  `pane_gone` and the reason `restart`, under the name and row locks. Returns
+  `pane_gone` and the reason `restart`, under the name and row locks, in one update that
+  also clears the pane id: it belongs to the old server, and a new server can list it
+  again for another pane, so a single Resume would refuse with `:still_open`. Returns
   `{:ok, row_before_the_end}`, or `:unchanged` when the row was ended or claimed again
   since it was read. The capture effect is not run: the pane is gone with its server.
   Run it inside a transaction (`Foreman.RestartBatches.restart/3`).
@@ -1211,7 +1214,7 @@ defmodule Foreman.AgentSessions do
              lock: "FOR UPDATE"
          ) do
       %AgentSession{} = current when current.last_seen_at == row.last_seen_at ->
-        case step(current, :pane_gone, at: at, end_reason: "restart") do
+        case step(current, :pane_gone, at: at, end_reason: "restart", forget_pane: true) do
           {:ok, %AgentSession{ended_at: %DateTime{}}, _effects} -> {:ok, current}
           _ -> :unchanged
         end
@@ -1226,14 +1229,15 @@ defmodule Foreman.AgentSessions do
   delivery checks it), else its pane, else its window name.
   """
   def target(%AgentSession{tmux_server: "board"} = row) do
-    window =
-      Repo.one(from p in PlanningSession, where: p.agent_session_id == ^row.id, select: p.window)
-
-    %{server: :board, target: window || row.pane_id || row.name, harness: row.harness}
+    %{server: :board, target: board_window(row) || row.pane_id || row.name, harness: row.harness}
   end
 
   def target(%AgentSession{} = row),
     do: %{server: :default, target: row.pane_id || row.name, harness: row.harness}
+
+  @doc "The tmux window id of a board session's planning session, or nil."
+  def board_window(%AgentSession{id: id}),
+    do: Repo.one(from p in PlanningSession, where: p.agent_session_id == ^id, select: p.window)
 
   def lock(name) when is_binary(name),
     do:
