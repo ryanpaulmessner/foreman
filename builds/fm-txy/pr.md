@@ -21,4 +21,4 @@ A bug fix: since the live board was updated, a Pi build in a foreman worktree wa
 
 **Blast Radius:** board
 
-A session whose agent exits before the board has stored its pane id now gets no exit capture and is ended by the pane check instead.
+A session whose agent exits before the board has stored its pane id now gets no exit capture. Before, a row with no pane id was accepted by name.
