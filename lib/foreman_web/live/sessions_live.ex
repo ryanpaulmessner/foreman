@@ -31,6 +31,7 @@ defmodule ForemanWeb.SessionsLive do
        waiting: :collapsed,
        note: :collapsed,
        result: nil,
+       note_results: nil,
        note_form: note_form(),
        repos: Foreman.RuntimeState.repos()
      )
@@ -42,7 +43,9 @@ defmodule ForemanWeb.SessionsLive do
      |> refresh()}
   end
 
-  def handle_params(_, _, socket), do: {:noreply, socket}
+  # `?note=<ids>` keeps a note to all's result list (its queue message ids) over a reload.
+  def handle_params(params, _, socket),
+    do: {:noreply, assign(socket, :note_results, note_results(params["note"]))}
 
   def handle_info({:notification, :foreman_events, _}, socket), do: {:noreply, refresh(socket)}
 
@@ -203,11 +206,23 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
+  # The form follows the box, so clearing it after Send is a change the browser receives.
+  def handle_event("edit-note", %{"note" => %{"text" => text}}, socket),
+    do: {:noreply, assign(socket, :note_form, note_form(text))}
+
   def handle_event("send-note", %{"note" => %{"text" => text}}, socket) do
     case Foreman.CoordinatorNote.send("claude", "board", text, tmux_opts()) do
-      {:ok, %{delivered: delivered, skipped: skipped}} ->
+      {:ok, %{targets: []}} ->
         {:noreply,
-         assign(socket, note_form: note_form(), result: {:note, length(delivered), skipped})}
+         assign(socket, note_form: note_form(), result: {:info, "No coordinators to send to."})}
+
+      {:ok, %{targets: targets}} ->
+        ids = Enum.map_join(targets, ",", & &1.note_id)
+
+        {:noreply,
+         socket
+         |> assign(note_form: note_form(), result: nil)
+         |> push_patch(to: ~p"/sessions?#{[note: ids]}")}
 
       {:error, _} ->
         {:noreply,
@@ -374,28 +389,52 @@ defmodule ForemanWeb.SessionsLive do
     end
   end
 
-  defp skipped_lines(skipped) do
-    skipped
-    |> Enum.group_by(fn item ->
-      case item.reason do
-        reason when reason in ["session_ended", "window_gone", "not_registered"] ->
-          "the pane is closed."
+  @note_rows %{
+    "sent" => {"Sent", "bg-success"},
+    "waiting" => {"Waiting to send (working)", "bg-info"},
+    "expired" => {"Not sent: still busy after 10 min", "bg-warning"},
+    "ended" => {"Not sent: ended", "bg-foreground-softer"},
+    "not_entered" =>
+      {"Not sent: its prompt had other text. The note is in its prompt box without Enter.",
+       "bg-warning"},
+    "failed_while_typing" =>
+      {"The note may not have been sent. The board stopped while typing it.", "bg-warning"},
+    "cancelled" => {"Not sent: cancelled", "bg-foreground-softer"}
+  }
 
-        "prompt_busy" ->
-          "the agent is busy."
+  defp note_row(state), do: Map.fetch!(@note_rows, state)
 
-        "already_delivered" ->
-          "the pane already received the note."
+  defp refresh_note_results(%{assigns: %{note_results: nil}} = socket), do: socket
 
-        _ ->
-          "the terminal could not receive the note."
-      end
-    end)
-    |> Enum.sort()
-    |> Enum.map(fn {reason, items} ->
-      "Not sent to #{Enum.map_join(items, ", ", & &1.name)}: #{reason}"
-    end)
+  defp refresh_note_results(%{assigns: %{note_results: results}} = socket),
+    do:
+      assign(
+        socket,
+        :note_results,
+        Foreman.CoordinatorNote.results(Enum.map(results.targets, & &1.note_id))
+      )
+
+  @max_note_ids 500
+
+  defp note_results(ids) when is_binary(ids) do
+    ids =
+      ids
+      |> String.split(",", trim: true)
+      |> Enum.take(@max_note_ids)
+      |> Enum.flat_map(fn id ->
+        case Integer.parse(id) do
+          {id, ""} -> [id]
+          _ -> []
+        end
+      end)
+
+    case ids != [] && Foreman.CoordinatorNote.results(ids) do
+      %{targets: [_ | _]} = results -> results
+      _ -> nil
+    end
   end
+
+  defp note_results(_), do: nil
 
   defp tmux_opts, do: Application.get_env(:foreman, :session_tree_tmux, [])
 
@@ -441,6 +480,7 @@ defmodule ForemanWeb.SessionsLive do
   end
 
   defp refresh(socket) do
+    socket = refresh_note_results(socket)
     pinned = AgentSessions.pinned()
 
     entries =
@@ -654,6 +694,7 @@ defmodule ForemanWeb.SessionsLive do
             :if={@note == :expanded}
             for={@note_form}
             id="coordinator-note-form"
+            phx-change="edit-note"
             phx-submit="send-note"
             class="bb-panel mb-3 flex items-end gap-3"
           >
@@ -673,19 +714,61 @@ defmodule ForemanWeb.SessionsLive do
               Send note
             </button>
           </.form>
-          <%= case @result do %>
-            <% {:note, count, skipped} -> %>
-              <ForemanWeb.StatusLine.status_line id="note-result" kind={:success} class="mb-3">
-                Sent to {count} {if count == 1, do: "coordinator", else: "coordinators"}.
-              </ForemanWeb.StatusLine.status_line>
-              <ForemanWeb.StatusLine.status_line
-                :if={skipped != []}
-                id="note-skipped"
-                kind={:info}
-                class="mb-3"
+          <section
+            :if={@note_results}
+            id="note-results"
+            class="bb-panel mb-3"
+            aria-labelledby="note-results-title"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <h2 id="note-results-title" class="text-sm font-semibold">
+                Note to all coordinators
+              </h2>
+              <.link
+                id="note-results-close"
+                patch={~p"/sessions"}
+                class="bb-iconbtn"
+                title="Close note results"
+                aria-label="Close note results"
               >
-                <p :for={line <- skipped_lines(skipped)}>{line}</p>
-              </ForemanWeb.StatusLine.status_line>
+                <.icon name="hero-x-mark" class="size-4" />
+              </.link>
+            </div>
+            <p
+              id="note-results-text"
+              class="mt-0.5 truncate text-xs text-foreground-softer"
+              title={@note_results.text}
+            >
+              {@note_results.text}
+            </p>
+            <ul class="mt-2 flex flex-col gap-1.5">
+              <li
+                :for={target <- @note_results.targets}
+                id={"note-target-#{target.session_id}"}
+                data-state={target.state}
+                class="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] items-baseline gap-x-3 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]"
+              >
+                <span class="flex min-w-0 items-center">
+                  <span
+                    class={["bb-session-dot shrink-0", elem(note_row(target.state), 1)]}
+                    aria-hidden="true"
+                  >
+                  </span>
+                  <span class="truncate font-mono text-xs" title={target.name}>{target.name}</span>
+                </span>
+                <span class="min-w-0">
+                  {elem(note_row(target.state), 0)}
+                  <span
+                    :if={target.at && target.state in ["sent", "expired"]}
+                    class="ml-1 text-xs text-foreground-softer"
+                  >
+                    <ForemanWeb.TicketDetail.timestamp at={target.at} />
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
+          <%= case @result do %>
             <% {kind, text} -> %>
               <ForemanWeb.StatusLine.status_line id="sessions-result" kind={kind} class="mb-3">
                 {text}

@@ -215,7 +215,7 @@ defmodule Foreman.GuardedDeliveryTest do
                    {:error, :prompt_busy}
 
         :broadcast ->
-          assert {:ok, %{delivered: [], skipped: [%{reason: "prompt_busy"}]}} =
+          assert {:ok, %{delivered: [], waiting: [_], skipped: []}} =
                    Foreman.CoordinatorNote.send("claude", "sender", "hello", opts)
 
         :ask ->
