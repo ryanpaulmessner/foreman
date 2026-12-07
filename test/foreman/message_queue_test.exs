@@ -81,6 +81,25 @@ defmodule Foreman.MessageQueueTest do
     assert QueuedNotes.get(note.id).state == "sent_started"
   end
 
+  # fm-jsa.8 real run: Claude's UserPromptSubmit and Stop hooks moved the session to working
+  # and back to idle in 1.3 s, between two queue ticks; the card said "did not start".
+  test "a short working turn seen only by the hooks between queue ticks records started" do
+    target = target()
+    {:ok, note} = QueuedNotes.enqueue(target, nil, "message", "hello", :default)
+    QueuedNotes.run(opts())
+    assert QueuedNotes.get(note.id).state == "entered"
+
+    {:ok, working, _} = Foreman.AgentSessions.saw_output(target.id, now: DateTime.add(@now, 1))
+    assert working.state == "working"
+
+    working
+    |> Ecto.Changeset.change(state: "idle", state_at: DateTime.add(@now, 2))
+    |> Foreman.Repo.update!()
+
+    QueuedNotes.run(opts(DateTime.add(@now, 12)))
+    assert QueuedNotes.get(note.id).state == "sent_started"
+  end
+
   test "worker restart never replays an entered message" do
     target = target()
     {:ok, note} = QueuedNotes.enqueue(target, nil, "message", "hello", :default)

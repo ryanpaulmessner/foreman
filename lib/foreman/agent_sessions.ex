@@ -658,10 +658,15 @@ defmodule Foreman.AgentSessions do
     transaction(fn ->
       case locked(id) do
         %AgentSession{ended_at: nil} = row ->
-          row
-          |> Ecto.Changeset.change(output_at: now)
-          |> Repo.update!()
-          |> step(:output_changed, at: now)
+          result =
+            row
+            |> Ecto.Changeset.change(output_at: now)
+            |> Repo.update!()
+            |> step(:output_changed, at: now)
+
+          # A hook's working turn can end before the next queue tick, as in observe_status.
+          Foreman.QueuedNotes.observe_target(id, now: now)
+          result
 
         _ ->
           {:ok, nil, []}
