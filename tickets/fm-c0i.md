@@ -2,7 +2,7 @@
 id: fm-c0i
 title: "Time hover on the shared timestamp is a raw ISO string"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []

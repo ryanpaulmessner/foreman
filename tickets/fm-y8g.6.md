@@ -2,7 +2,7 @@
 id: fm-y8g.6
 title: "Prove the CLI results on the live board and close the old tickets"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-y8g
 blocked_by: ["fm-y8g.4"]

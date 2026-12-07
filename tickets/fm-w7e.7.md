@@ -2,7 +2,7 @@
 id: fm-w7e.7
 title: "Session page says Live, updated 30 min ago for a Pi build whose screen changes"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-w7e
 blocked_by: []

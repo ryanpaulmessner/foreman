@@ -2,7 +2,7 @@
 id: fm-2a4.11
 title: "Done badge on Sessions: contrast is 4.3 to 1, below 4.5"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-2a4
 blocked_by: []
