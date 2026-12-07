@@ -75,7 +75,7 @@ defmodule ForemanWeb.SessionDoneLiveTest do
       assert has_element?(view, "##{unquote(mode)}-state-#{review.id}-label", "In review")
       assert has_element?(view, "##{unquote(mode)}-state-#{old.id}-label", "Idle")
       assert has_element?(view, "#done-strip h2", "Done 1")
-      assert has_element?(view, "#done-#{done.id}")
+      assert has_element?(view, "#done-sessions.bb-session-done-list > #done-#{done.id}")
       refute has_element?(view, "#done-#{review.id}")
       assert has_element?(view, "#waiting-strip h2", "Waiting on you 1")
 
