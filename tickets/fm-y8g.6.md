@@ -32,3 +32,6 @@ Prove the work from outside the code and close the tickets it replaces (spec dec
 - [ ] Live board under load after the CLI install: the same result.
 - [ ] The five tickets are closed with a reason that names the evidence; fm-hwc item 2 is ticked.
 - [ ] `foreman check` passes.
+
+## Notes
+- 2026-12-07 claude: 2026-12-07 17:19: live board updated to main 818ad5a (Ryan, card 5a5b2b09: Update now). 14 migrations run; backup at ~/dev/foreman-worktrees/backups/foreman_dev-20261207-pre-update.dump. The live-board checks can start.
