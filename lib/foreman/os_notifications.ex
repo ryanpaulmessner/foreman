@@ -101,7 +101,8 @@ defmodule Foreman.OsNotifications do
 
   defp scan(state), do: state
 
-  defp post(runner, {title, body}) do
+  @doc "Post one native notification through `runner`; shared by the session finish path."
+  def post(runner, {title, body}) do
     Task.start(fn ->
       try do
         runner.("osascript", @script ++ ["--", title, body], stderr_to_stdout: true)

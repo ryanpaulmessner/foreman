@@ -23,6 +23,9 @@ defmodule ForemanWeb.RequestCount do
        "notification_sync", _, socket ->
          {:halt, %{requests: notification_requests(Foreman.Requests.pending_visible())}, socket}
 
+       "finish_sync", _, socket ->
+         {:halt, %{finishes: Foreman.FinishNotifications.browser()}, socket}
+
        _, _, socket ->
          {:cont, socket}
      end)}
@@ -44,6 +47,7 @@ defmodule ForemanWeb.RequestCount do
 
   defp refresh(socket, pending) do
     count = length(pending)
+    socket = push_finishes(socket)
 
     socket
     |> assign(
@@ -52,6 +56,13 @@ defmodule ForemanWeb.RequestCount do
     )
     |> push_event("notification_snapshot", %{requests: notification_requests(pending)})
     |> ForemanWeb.RequestDrawer.refresh(pending)
+  end
+
+  # The session finish path (sessions-polish decision 8), beside the card path.
+  defp push_finishes(socket) do
+    push_event(socket, "finish_snapshot", %{finishes: Foreman.FinishNotifications.browser()})
+  rescue
+    e -> if Foreman.Repo.unavailable?(e), do: socket, else: reraise(e, __STACKTRACE__)
   end
 
   defp notification_requests(pending) do

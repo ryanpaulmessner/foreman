@@ -48,10 +48,58 @@ defmodule ForemanWeb.SnoozeUI do
           phx-value-preset={choice.key}
           class="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-sunken focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <span>{choice.label}</span><span class="text-foreground-softer"><.time at={choice.until} /></span>
+          <.choice choice={choice} />
         </button>
       </div>
     </details>
+    """
+  end
+
+  attr :choice, :map, required: true
+
+  defp choice(assigns) do
+    ~H"""
+    <span>{@choice.label}</span><span class="text-foreground-softer"><.time at={@choice.until} /></span>
+    """
+  end
+
+  attr :id, :string, required: true, doc: "the session id"
+  attr :name, :string, required: true, doc: "the session name, for the accessible name"
+  attr :prefix, :string, default: ""
+
+  @doc """
+  The session row's Snooze action (sessions-polish decision 6): an icon button at the row's
+  right end with the card menu's three choices. The menu is fixed-positioned, so the
+  Sessions panel does not clip it.
+  """
+  def session_menu(assigns) do
+    assigns = assign(assigns, :choices, Foreman.Snoozes.choices(DateTime.utc_now(), timezone()))
+
+    ~H"""
+    <Fluxon.Components.Dropdown.dropdown
+      id={"#{@prefix}snooze-session-#{@id}"}
+      placement="bottom-end"
+      container_class="bb-session-snooze"
+      class="w-56"
+    >
+      <:toggle class="bb-iconbtn">
+        <span class="inline-flex size-full items-center justify-center" title="Snooze">
+          <span class="sr-only">Snooze {@name}</span>
+          <.icon name="hero-clock" class="size-4" />
+        </span>
+      </:toggle>
+      <Fluxon.Components.Dropdown.dropdown_button
+        :for={choice <- @choices}
+        id={"#{@prefix}snooze-#{choice.key}-#{@id}"}
+        phx-click="snooze-session"
+        phx-value-id={@id}
+        phx-value-preset={choice.key}
+      >
+        <span class="flex w-full items-center justify-between gap-6">
+          <.choice choice={choice} />
+        </span>
+      </Fluxon.Components.Dropdown.dropdown_button>
+    </Fluxon.Components.Dropdown.dropdown>
     """
   end
 end

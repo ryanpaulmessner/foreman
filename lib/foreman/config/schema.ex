@@ -19,6 +19,7 @@ defmodule Foreman.Config.Schema do
            "terminal_app" => :app,
            "tmux_session" => :key,
            "os_notifications" => :boolean,
+           "finish_notifications" => :boolean,
            "model_fallbacks" => {:list, :model_pair}
          }},
       "merge_policy" => {:one_of, ~w(board human)},

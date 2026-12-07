@@ -88,6 +88,25 @@ defmodule ForemanWeb.SessionTreeTest do
     assert view.at == facts.snoozed_until
   end
 
+  test "a snoozed row leaves the tree for the snoozed list, but never while it waits on Ryan" do
+    snooze = fn entry, at -> put_in(entry.facts[:session_snoozed_until], at) end
+    early = ~U[2026-12-03 19:00:00Z]
+    late = ~U[2026-12-04 15:00:00Z]
+    waiting = entry("waiting") |> snooze.(early) |> put_in([:facts, :state], "waiting.question")
+
+    entries = [
+      entry("main", nil, "main_coordinator"),
+      snooze.(entry("later", "main"), late),
+      snooze.(entry("sooner", "main"), early),
+      put_in(waiting.row.parent_id, "main")
+    ]
+
+    tree = SessionTree.build(entries)
+    assert Enum.map(tree.rows, & &1.id) == ["main", "waiting"]
+    assert Enum.map(tree.snoozed, &{&1.id, &1.until}) == [{"sooner", early}, {"later", late}]
+    assert Enum.map(tree.waiting, & &1.id) == ["waiting"]
+  end
+
   defp dead(entry, at) do
     %{
       entry

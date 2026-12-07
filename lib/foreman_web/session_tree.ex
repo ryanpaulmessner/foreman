@@ -17,11 +17,18 @@ defmodule ForemanWeb.SessionTree do
     recent? = fn e -> e.row.ended_at && DateTime.diff(now, e.row.ended_at) <= 7 * 86400 end
     ended_count = Enum.count(entries, recent?)
 
+    # sessions-polish decision 6: a snoozed session leaves the tree for the Snoozed group,
+    # unless it waits on Ryan (a session snooze never hides that). A snoozed coordinator
+    # with shown builds stays as their parent row, as an ended one does.
+    snoozed = snoozed(entries)
+    snoozed_ids = MapSet.new(snoozed, & &1.row.id)
+
     visible =
       Enum.filter(
         entries,
-        &(is_nil(&1.row.ended_at) or &1.view.label == "Waiting on you" or
-            (Keyword.get(opts, :show_ended, false) and recent?.(&1)))
+        &((is_nil(&1.row.ended_at) or &1.view.label == "Waiting on you" or
+             (Keyword.get(opts, :show_ended, false) and recent?.(&1))) and
+            not MapSet.member?(snoozed_ids, &1.row.id))
       )
 
     kept = retain_parents(MapSet.new(visible, & &1.row.id), entries)
@@ -43,7 +50,20 @@ defmodule ForemanWeb.SessionTree do
         else:
           rows ++ [%{id: "unassigned", depth: 0, group: true}] ++ outline(orphans, entries, 1, [])
 
-    %{rows: rows, waiting: waiting, ended_count: ended_count}
+    %{rows: rows, waiting: waiting, ended_count: ended_count, snoozed: snoozed}
+  end
+
+  @doc "Live entries hidden by a session snooze, soonest wake first."
+  def snoozed(entries) do
+    entries
+    |> Enum.filter(
+      &(is_nil(&1.row.ended_at) and &1.facts[:session_snoozed_until] != nil and
+          &1.view.label != "Waiting on you")
+    )
+    |> Enum.sort_by(
+      &{DateTime.to_unix(&1.facts.session_snoozed_until, :microsecond), &1.row.name}
+    )
+    |> Enum.map(&Map.merge(&1, %{id: &1.row.id, until: &1.facts.session_snoozed_until}))
   end
 
   defp visible_cards(entry, nil), do: entry

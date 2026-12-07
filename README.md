@@ -389,6 +389,7 @@ swimlanes = "project" # project | epic | none
 stale_session_after = "2h" # positive integer with s, m, h, or d
 terminal_app = "Ghostty" # macOS app Open session brings to the front (default Ghostty)
 os_notifications = true # macOS notification per new Needs you request (default true; no-op elsewhere)
+finish_notifications = true # notification when a coordinator finishes its turn (default true)
 
 [[repos]]
 key = "sample"

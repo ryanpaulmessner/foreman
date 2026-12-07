@@ -9,7 +9,8 @@ defmodule ForemanWeb.SessionState do
   hand): `state` (column value or `Foreman.SessionLifecycle` atom), `kind`,
   `open_cards` (count), `card_at` (oldest open card), `stage` (ticket stage atom),
   `state_at`, `ended_at`, `reset_at` (usage-limit reset, text or time) and
-  `parent_ended_at` (a live build's ended coordinator, R8). Detail callers also pass
+  `parent_ended_at` (a live build's ended coordinator, R8) and `session_snoozed_until`
+  (an open session snooze: no Done mark while it lasts). Detail callers also pass
   `round` (nil for coordinators, which have no review rounds), `coordinator`, `resumable`
   and `output_at` for Decision 10's second lines.
   """
@@ -39,7 +40,9 @@ defmodule ForemanWeb.SessionState do
         label("In review", "warning", "soft")
         |> second(parent_line(facts, now) || lasting("for ", facts[:state_at], now))
 
-      state == :idle and unseen_finish?(facts) ->
+      # sessions-polish decision 6: a snoozed session shows no Done mark; it is Done again
+      # when it wakes, since its finish and seen times are kept.
+      state == :idle and unseen_finish?(facts) and is_nil(facts[:session_snoozed_until]) ->
         label("Done", "success", "soft", "hero-check-circle")
         |> second(since("finished ", facts[:finished_at], now))
 
