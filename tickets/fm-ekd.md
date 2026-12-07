@@ -2,7 +2,7 @@
 id: fm-ekd
 title: "Try-it gate: accept a merge of the base when the branch's own page files did not change since the tried commit"
 type: bug
-status: in_progress
+status: closed
 priority: 2
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-03
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Merged in PR 71 (f7c2a80): the gate compares the branch own page change"
 ---
 
 ## What happens

@@ -2,7 +2,7 @@
 id: fm-eww.5
 title: "A real restart on a test socket"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-eww
 blocked_by: ["fm-eww.2","fm-eww.4"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Check passed three times on tmux socket real-restart-scratch: banner within 4 s, one press resumed a real Claude coordinator and a real Pi build, each answered with its code word; saved screen 21-61 s old (Ryan: Pass as is). Evidence builds/fm-eww.5/evidence. No code change."
 ---
 
 Spec: `docs/specs/session-recovery.md`. Design pack: `docs/specs/session-recovery.design.md`. Read both before you start; the decision numbers below are the spec's.
