@@ -2,7 +2,7 @@
 id: fm-eww.7
 title: "A resumed Pi build opens in its own window when the board started its coordinator"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: []

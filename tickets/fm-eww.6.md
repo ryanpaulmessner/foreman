@@ -2,7 +2,7 @@
 id: fm-eww.6
 title: "A session that ended in a restart keeps its old pane id, so the single Resume can refuse"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: []

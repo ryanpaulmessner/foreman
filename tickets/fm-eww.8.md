@@ -2,7 +2,7 @@
 id: fm-eww.8
 title: "Restart banner shows model unknown for a board-started main coordinator"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: fm-eww
 blocked_by: []
