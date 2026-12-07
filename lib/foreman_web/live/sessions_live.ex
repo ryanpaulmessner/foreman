@@ -996,7 +996,11 @@ defmodule ForemanWeb.SessionsLive do
             <h2 class="font-semibold mb-2">
               Done <span id="done-count" class="text-foreground-softer">{@done_count}</span>
             </h2>
-            <div id="done-sessions" phx-update="stream" class="bb-session-waiting">
+            <div
+              id="done-sessions"
+              phx-update="stream"
+              class="bb-session-waiting bb-session-done-list"
+            >
               <div
                 :for={{id, item} <- @streams.done_rows}
                 id={id}
