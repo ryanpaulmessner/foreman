@@ -5,10 +5,12 @@ defmodule Foreman.RestartBatch do
   expired, interrupted.
 
   Nothing in this machine starts a session before Ryan presses Resume: only `resume`
-  leads to `start` effects. fm-eww.3 runs `restart`, `check`, `dismiss` and `expire`;
-  `resume`, `row_finished` and `board_started` are declared for the resume ticket.
+  leads to `start` effects, and only with one or more checked rows. `Foreman.RestartBatches`
+  runs `restart`, `check`, `resume`, `dismiss`, `expire` and `row_finished`;
+  `Foreman.RestartResume` (the runner) runs `board_started` when it starts.
 
-  Guard data: `restarted_at` and `now` for `expire`; `rows_left` for `row_finished`.
+  Guard data: `restarted_at` and `now` for `expire`; `rows_left` for `row_finished`;
+  `checked` (the number of checked rows) for `resume`.
   """
   use Foreman.Fsm, observed_never_invalid: true
 
@@ -37,13 +39,21 @@ defmodule Foreman.RestartBatch do
   effects([:create, :add, :offer, :write, :start])
   guard(:day_passed?)
   guard(:rows_left?)
+  guard(:any_checked?)
 
   transition(:restart, from: :none, to: :offered, do: [create: :batch, add: :rows])
   transition(:restart, from: :offered, to: :stay, do: [add: :rows])
   transition(:restart, from: [:resuming, :done], to: :interrupted, do: [offer: :batch])
 
   transition(:check, from: :offered, to: :stay, do: [write: :check])
-  transition(:resume, from: :offered, to: :resuming, do: [start: :rows])
+
+  transition(:resume,
+    from: :offered,
+    to: :resuming,
+    guard: :any_checked?,
+    do: [start: :rows]
+  )
+
   transition(:dismiss, from: [:offered, :done], to: :dismissed)
   transition(:expire, from: :offered, to: :expired, guard: :day_passed?)
   transition(:expire, from: :done, to: :dismissed, guard: :day_passed?)
@@ -67,6 +77,9 @@ defmodule Foreman.RestartBatch do
   def day_passed?(_, _), do: false
 
   def rows_left?(data, _), do: Map.get(data, :rows_left) == true
+
+  @doc "Resume starts something only when one or more rows are checked."
+  def any_checked?(data, _), do: is_integer(Map.get(data, :checked)) and data.checked > 0
 
   def load(nil), do: :none
   def load(%{state: state}), do: String.to_existing_atom(state)

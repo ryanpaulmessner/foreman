@@ -2,8 +2,12 @@ defmodule Foreman.RestartBatchRow do
   @moduledoc """
   One session's result in a restart batch (spec decision 5). `offer` makes the row:
   `waiting` when the session can resume, else `not_resumed` (no checkbox, with the
-  board's reason). `check` changes the check of a waiting row. fm-eww.3 runs `offer`
-  and `check`; the resume ticket runs the others.
+  board's reason). `check` changes the check of a waiting row. After Resume, the runner
+  (`Foreman.RestartResume`) starts a checked waiting row (`start`) or skips it when its
+  session already runs (`already_running`); a starting row ends as `resumed` (`live`),
+  `not_resumed` (`failed`) or `unconfirmed` (`timeout`: 60 s passed; `pin_unconfirmed`:
+  Pi did not show the stored model as pinned). Nothing moves a row back to `waiting`, so
+  a row starts at most one time.
   """
   use Foreman.Fsm, observed_never_invalid: true
 
@@ -23,6 +27,7 @@ defmodule Foreman.RestartBatchRow do
   event(:live, source: :observed)
   event(:failed, source: :observed)
   event(:timeout, source: :observed)
+  event(:pin_unconfirmed, source: :observed)
 
   effects([:write])
   guard(:resumable?)
@@ -34,10 +39,10 @@ defmodule Foreman.RestartBatchRow do
   transition(:already_running, from: :waiting, to: :skipped)
   transition(:live, from: :starting, to: :resumed)
   transition(:failed, from: :starting, to: :not_resumed)
-  transition(:timeout, from: :starting, to: :unconfirmed)
+  transition([:timeout, :pin_unconfirmed], from: :starting, to: :unconfirmed)
 
   invalid([:check, :start], from: :any)
-  ignore([:offer, :already_running, :live, :failed, :timeout], from: :any)
+  ignore([:offer, :already_running, :live, :failed, :timeout, :pin_unconfirmed], from: :any)
 
   def resumable?(data, _), do: Map.get(data, :resumable) == true
 
