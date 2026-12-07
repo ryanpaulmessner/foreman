@@ -1,0 +1,55 @@
+{
+  "intro": "When a coordinator finishes its turn and you have not looked at it, the board now notifies you 5 s later: a macOS notification and a browser notification, both titled \"<session> finished\". A build only notifies when its coordinator is not live, since a live coordinator handles its builds. One finish sends one notification, also after a reload. Clicking the browser notification opens the session page.",
+  "seed": ["/private/tmp/finish-notify/reset.sh"],
+  "steps": [
+    {
+      "say": "Open Sessions on the preview",
+      "changed": "",
+      "do": ["goto /sessions"],
+      "see": "The tree with coordinator, sessions-attention with its build done-mark, and orphan-build, whose coordinator release-checks has ended. All are Idle.",
+      "check": "#tree-row-11111111-1111-4111-8111-000000000001"
+    },
+    {
+      "say": "Allow notifications for localhost:4834",
+      "changed": "",
+      "do": [],
+      "see": "In the left sidebar, click \"Turn on notifications\" and choose Allow in the browser prompt; the button then goes away. If the button is not there, this browser already decided for localhost:4834: set Notifications to Allow in the site settings, then reload.",
+      "check": "#browser-notifications"
+    },
+    {
+      "say": "Make the main coordinator finish a turn",
+      "changed": "A coordinator that becomes Done sends one finish notification after 5 s.",
+      "do": ["wait #tree-state-11111111-1111-4111-8111-000000000001-label:has-text('Done')"],
+      "see": "Run /private/tmp/finish-notify/finish.sh coordinator in a terminal, then wait. The coordinator row shows Done at once. About 5 s later you get a macOS notification \"coordinator finished\" with \"main coordinator\", and a browser notification with the same text. Only one of each.",
+      "check": "#tree-state-11111111-1111-4111-8111-000000000001-label:has-text('Done')"
+    },
+    {
+      "say": "Click the browser notification",
+      "changed": "A click on the browser notification opens the session page. The macOS notification has no click action, as for cards.",
+      "do": ["click #session-link-11111111-1111-4111-8111-000000000001"],
+      "see": "The coordinator's session page opens (in the recording, the row link stands in for the notification click).",
+      "check": "#session-heading"
+    },
+    {
+      "say": "Finish a build whose coordinator is live",
+      "changed": "A build with a live coordinator sends no notification.",
+      "do": ["goto /sessions", "wait #tree-state-11111111-1111-4111-8111-000000000003-label:has-text('Done')"],
+      "see": "Run /private/tmp/finish-notify/finish.sh done-mark. The done-mark row shows Done, and no notification comes, even after 10 s.",
+      "check": "#tree-state-11111111-1111-4111-8111-000000000003-label:has-text('Done')"
+    },
+    {
+      "say": "Finish a build whose coordinator has ended",
+      "changed": "A build with no live coordinator notifies like a coordinator.",
+      "do": ["wait #tree-state-11111111-1111-4111-8111-000000000005-label:has-text('Done')"],
+      "see": "Run /private/tmp/finish-notify/finish.sh orphan-build. After about 5 s: \"orphan-build finished\" with \"foreman · fm-3b1.2\", once on each channel.",
+      "check": "#tree-state-11111111-1111-4111-8111-000000000005-label:has-text('Done')"
+    },
+    {
+      "say": "Reload the page",
+      "changed": "A reload sends nothing again for a finish already notified.",
+      "do": ["goto /sessions"],
+      "see": "No new notification on either channel. Run /private/tmp/finish-notify/reset.sh to start over.",
+      "check": "#tree-row-11111111-1111-4111-8111-000000000005"
+    }
+  ]
+}
