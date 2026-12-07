@@ -2,7 +2,7 @@
 id: fm-zgd.17.6
 title: "Ask holds the question and sends it when the session reaches an empty prompt"
 type: task
-status: open
+status: closed
 priority: 2
 parent: fm-zgd.17
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-11-04
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Replaced by fm-jsa.4 (Ask waits in the safe-send queue). Proved on real sessions by fm-jsa.8 (builds/fm-jsa.8/report.md): Ask while a half-typed sentence sat in a real Claude and a real Pi build prompt showed Waiting to send, typed nothing, and the question arrived one time after the hand-typed turn (runs claude-1 to 5, pi-1, pi-2, with video and pane captures)."
 ---
 
 Ryan, 2026-11-04 (card e144ba3b, "Hold and send"; from his live check on chore f80b06e6): pressing Ask on a card from a working session showed a red "The question was not sent. The session is not at an empty prompt." and the question was lost.
