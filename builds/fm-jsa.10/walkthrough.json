@@ -1,0 +1,34 @@
+{
+  "intro": "A message that waits for a session now says why it waits. Before, the card and the session page always said the session \"is working\", even when the session was idle and the message waited only because the session had text in its prompt. Now that case reads \"Waiting to send: <session> has text in its prompt.\" A session that works keeps the working line. In this preview, lead is idle with a draft in its prompt, and dl-build works.",
+  "seed": ["bash /private/tmp/draft-line/preview/reset.sh"],
+  "steps": [
+    {
+      "say": "Open the card held by a draft",
+      "changed": "The waiting line names the draft in place of \"is working\".",
+      "do": ["goto /needs-you?card=58c68492-2a67-412d-b0cd-f99329503870", "wait #card-question-waiting-58c68492-2a67-412d-b0cd-f99329503870"],
+      "see": "Waiting to send: lead has text in its prompt. With Cancel.",
+      "check": "#card-question-waiting-58c68492-2a67-412d-b0cd-f99329503870:has-text(\"Waiting to send: lead has text in its prompt.\")"
+    },
+    {
+      "say": "Open the card held by a working session",
+      "changed": "Nothing: a session that works keeps the working line.",
+      "do": ["goto /needs-you?card=558f5ae6-6d5c-4db3-bcc4-eaefccc79382", "wait #card-question-waiting-558f5ae6-6d5c-4db3-bcc4-eaefccc79382"],
+      "see": "Waiting to send: dl-build is working. With Cancel.",
+      "check": "#card-question-waiting-558f5ae6-6d5c-4db3-bcc4-eaefccc79382:has-text(\"Waiting to send: dl-build is working.\")"
+    },
+    {
+      "say": "Open lead's session page",
+      "changed": "Send message uses the same line as the card.",
+      "do": ["goto /sessions/978f47e8-e4d2-4d8e-98f3-dd2b1026820b", "wait #session-message-waiting-2"],
+      "see": "Under the message box: Waiting to send: lead has text in its prompt. With Cancel.",
+      "check": "#session-message-waiting-2:has-text(\"Waiting to send: lead has text in its prompt.\")"
+    },
+    {
+      "say": "Open dl-build's session page",
+      "changed": "Nothing: the working line stays for a session that works.",
+      "do": ["goto /sessions/6dbe3a4c-9e90-49a2-b28e-90ca7144a4bc", "wait #session-message-waiting-4"],
+      "see": "Under the message box: Waiting to send: dl-build is working. With Cancel.",
+      "check": "#session-message-waiting-4:has-text(\"Waiting to send: dl-build is working.\")"
+    }
+  ]
+}
