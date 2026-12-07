@@ -84,6 +84,20 @@ defmodule Foreman.SessionOutputObserverTest do
     end
   end
 
+  # Waits (outside the logged runner) until the pane's screen shows `text`, so its
+  # output has landed before the first tick reads the activity mark (fm-1gs).
+  defp shows(c, target, text, attempts \\ 100)
+  defp shows(_c, _target, text, 0), do: flunk("the pane never showed #{inspect(text)}")
+
+  defp shows(c, target, text, attempts) do
+    unless tmux(c, ["capture-pane", "-p", "-t", target]) =~ text do
+      receive do
+      after
+        50 -> shows(c, target, text, attempts - 1)
+      end
+    end
+  end
+
   defp assert_one_listing(calls, captures \\ 1) do
     assert [["list-clients", "-F", _]] = Enum.filter(calls, &("list-clients" in &1))
     assert [["list-panes", "-a", "-F", _]] = Enum.filter(calls, &("list-panes" in &1))
@@ -102,6 +116,7 @@ defmodule Foreman.SessionOutputObserverTest do
         "sh -c 'echo started; read line; echo $line; exec sleep 600'"
       ])
 
+    shows(c, pane, "started")
     id = register("b1", pane)
     assert state(id) == "starting"
 

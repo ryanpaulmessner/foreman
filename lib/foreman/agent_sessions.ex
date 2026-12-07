@@ -445,16 +445,65 @@ defmodule Foreman.AgentSessions do
 
   @doc """
   Whether a dead row can resume its own conversation (R4, fm-9mm.2): Claude needs the
-  conversation id; Pi needs the Pi session id, its worktree and the Pi session file.
+  conversation id; Pi needs the Pi session id, its worktree and the Pi session file
+  (`pi_session_file/2`, which also takes `opts`).
   """
-  def resumable?(%{harness: "pi", conversation_id: id, workdir: dir})
-      when is_binary(id) and is_binary(dir) do
-    File.dir?(dir) and
-      Path.wildcard(Path.join([pi_sessions_dir(), pi_project(dir), "*_" <> id <> ".jsonl"])) != []
+  def resumable?(row, opts \\ [])
+
+  def resumable?(%{harness: "pi", workdir: dir} = row, opts) when is_binary(dir),
+    do: File.dir?(dir) and not is_nil(pi_session_file(row, opts))
+
+  def resumable?(%{harness: "claude", conversation_id: id}, _) when is_binary(id), do: id != ""
+  def resumable?(_, _), do: false
+
+  @pi_dir_var "PI_CODING_AGENT_SESSION_DIR"
+
+  @doc """
+  The Pi session file of a Pi row, or nil. Pi names it `<time>_<id>.jsonl` and keeps it
+  in `<dir>/--<cwd>--/`; when `PI_CODING_AGENT_SESSION_DIR` sets the folder, Pi keeps it
+  flat in that folder (a relative folder is taken from the worktree, Pi's cwd), and both
+  places are checked. The id must be the whole part after the time. With more than one
+  match the newest (by its time) wins.
+
+  Options: `:env` (a map like `System.get_env/0`'s, for tests) and `:sessions_dir`
+  (default: the `:pi_sessions_dir` setting, else `~/.pi/agent/sessions`).
+  """
+  def pi_session_file(row, opts \\ [])
+
+  def pi_session_file(%{conversation_id: id, workdir: dir}, opts)
+      when is_binary(id) and id != "" and is_binary(dir) do
+    sessions = Keyword.get_lazy(opts, :sessions_dir, &pi_sessions_dir/0)
+    env = Keyword.get_lazy(opts, :env, &System.get_env/0)
+
+    flat =
+      case Map.get(env, @pi_dir_var) do
+        folder when is_binary(folder) and folder != "" -> [Path.expand(folder, dir)]
+        _ -> []
+      end
+
+    [Path.join(sessions, pi_project(dir)) | flat]
+    |> Enum.flat_map(fn folder ->
+      case File.ls(folder) do
+        {:ok, names} -> for name <- names, pi_file_of?(name, id), do: {name, folder}
+        {:error, _} -> []
+      end
+    end)
+    |> Enum.max_by(fn {name, _} -> name end, fn -> nil end)
+    |> case do
+      {name, folder} -> Path.join(folder, name)
+      nil -> nil
+    end
   end
 
-  def resumable?(%{harness: "claude", conversation_id: id}) when is_binary(id), do: id != ""
-  def resumable?(_), do: false
+  def pi_session_file(_, _), do: nil
+
+  # `<time>_<id>.jsonl`: Pi's time has no `_`, so the id is everything after the first one.
+  defp pi_file_of?(name, id) do
+    case String.split(name, "_", parts: 2) do
+      [_time, rest] -> rest == id <> ".jsonl"
+      _ -> false
+    end
+  end
 
   defp pi_sessions_dir,
     do: Application.get_env(:foreman, :pi_sessions_dir, Path.expand("~/.pi/agent/sessions"))
