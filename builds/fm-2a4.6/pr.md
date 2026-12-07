@@ -24,7 +24,7 @@ New table `session_finish_notifications` (reversible migration, safe while the o
 
 ## Evidence
 
-- **Before:** a coordinator that finished gave no signal outside the page. **After:** in the preview, with the real macOS sender, each finish gave one macOS and one browser notification 5.0 s later; a build with a live coordinator gave none.
+- **Before:** a coordinator that finished gave no signal outside the page. **After:** in the preview, each finish gave one macOS sender call (logged, not shown) and one browser notification 5.0 s later; a build with a live coordinator gave none. The real macOS banner was not shown in any check.
 - Tests with a fake sender and a fake clock for each rule: one for each channel after 5 s, none when seen inside the 5 s, the build rule, the snooze rule, none again after a reload or a restart, the off switch, and the click target.
 - Headless browser check with the Notification API recorded: one browser notification with the right title and body, the click opens the session page, a reload gives none, a card notification still arrives.
 - Full suite: the same known failures as the base.
