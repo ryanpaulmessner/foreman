@@ -167,6 +167,15 @@ defmodule Foreman.Snoozes do
     end
   end
 
+  @doc "When the session's latest snooze woke, or nil (sessions-polish decision 8)."
+  def session_woke_at(id) do
+    Repo.one(
+      from s in SnoozeRecord,
+        where: s.subject_type == "session" and s.subject_id == ^id and s.state == "woke",
+        select: max(s.woke_at)
+    )
+  end
+
   @doc "Open session snoozes keyed by session id, read once for a whole page."
   def session_untils do
     Repo.all(

@@ -38,6 +38,38 @@ export async function deliver(requests) {
     if (!stored) localStorage.setItem(ledgerKey, JSON.stringify(ledger))
   })
 }
+// The session finish path (sessions-polish decision 8), beside the card path: its own
+// ledger, the same lock and Notification API. A click opens the session page.
+const finishLedgerKey = "foreman:finish-notifications:v1"
+export async function deliverFinishes(finishes, open = url => window.location.assign(url)) {
+  if (!navigator.locks || typeof Notification === "undefined") return
+  await navigator.locks.request(finishLedgerKey, () => {
+    const stored = localStorage.getItem(finishLedgerKey)
+    const ledger = stored ? JSON.parse(stored) : {seen: {}}
+    for (const finish of finishes) {
+      if (ledger.seen[finish.id]) continue
+      ledger.seen[finish.id] = true
+      localStorage.setItem(finishLedgerKey, JSON.stringify(ledger))
+      // First visit establishes a baseline, rather than toasting old finishes.
+      if (stored && Notification.permission === "granted") {
+        let notification
+        try {
+          notification = new Notification(finish.title, {body: finish.body, tag: `foreman-${finish.id}`})
+        } catch (error) {
+          delete ledger.seen[finish.id]
+          localStorage.setItem(finishLedgerKey, JSON.stringify(ledger))
+          throw error
+        }
+        notification.onclick = () => {
+          window.focus()
+          open(finish.url)
+          notification.close()
+        }
+      }
+    }
+    if (!stored) localStorage.setItem(finishLedgerKey, JSON.stringify(ledger))
+  })
+}
 export const BrowserNotifications = {
   mounted() {
     this.machine = JSON.parse(this.el.dataset.machine)
@@ -52,6 +84,8 @@ export const BrowserNotifications = {
     this.observe()
     this.handleEvent("notification_snapshot", ({requests}) => this.receive(requests))
     this.pushEvent("notification_sync", {}, ({requests}) => this.receive(requests))
+    this.handleEvent("finish_snapshot", ({finishes}) => this.receiveFinishes(finishes))
+    this.pushEvent("finish_sync", {}, ({finishes}) => this.receiveFinishes(finishes))
     // Permission changes in browser settings need no reload or server round trip.
     navigator.permissions?.query({name: "notifications"}).then(status => {
       if (this.disposed) return
@@ -64,8 +98,13 @@ export const BrowserNotifications = {
     // Storage/lock/Notification failures must never affect the in-app inbox.
     deliver(requests).catch(() => {})
   },
+  receiveFinishes(finishes) {
+    this.observe()
+    deliverFinishes(finishes, url => this.js().navigate(url)).catch(() => {})
+  },
   reconnected() {
     this.pushEvent("notification_sync", {}, ({requests}) => this.receive(requests))
+    this.pushEvent("finish_sync", {}, ({finishes}) => this.receiveFinishes(finishes))
   },
   transition(event) {
     const next = this.machine[this.state][event]

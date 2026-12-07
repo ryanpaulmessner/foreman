@@ -47,6 +47,7 @@ defmodule Foreman.FsmDocsTest do
         {"ticket_sheet", Foreman.TicketSheet},
         {"card_panel", Foreman.CardPanel},
         {"os_notification", Foreman.OsNotification},
+        {"finish_notification", Foreman.FinishNotification},
         {"request_drawer", Foreman.RequestDrawer},
         {"waiting_card", Foreman.WaitingCard},
         {"reload_machine", Foreman.Config.ReloadMachine},

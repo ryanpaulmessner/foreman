@@ -56,7 +56,8 @@ defmodule Foreman.Role do
         Foreman.CloseOutNagMonitor,
         Foreman.QueuedNoteMonitor,
         Foreman.Previews.Poller,
-        Foreman.OsNotifications
+        Foreman.OsNotifications,
+        Foreman.FinishNotifications
       ],
       else: []
   end
