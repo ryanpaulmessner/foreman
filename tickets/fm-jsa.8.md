@@ -2,7 +2,7 @@
 id: fm-jsa.8
 title: "The half-sentence check on real sessions"
 type: task
-status: open
+status: in_progress
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.4","fm-jsa.7"]
