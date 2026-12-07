@@ -1,0 +1,43 @@
+{
+  "intro": "After a tmux restart, the banner row of a main coordinator that the board started now reads just \"claude\": the board does not know its model, so it no longer shows \"model unknown\". When you press Resume, a Pi build of that coordinator opens again in the coordinator's own window, as decision 20 says. Before this change it opened in a window of its own. The seed starts stub agents on the scratch tmux server, kills that server and starts it again, so the banner is offered.",
+  "seed": [
+    "/private/tmp/recovery-fixes/preview/seed.sh"
+  ],
+  "steps": [
+    {
+      "say": "Open Sessions after the restart",
+      "changed": "The main coordinator's row shows the harness alone when its model is not known.",
+      "do": ["goto /sessions", "wait #restart-banner"],
+      "see": "3 sessions ended when tmux restarted. The coordinator row reads \"claude\"; demo-epic reads \"claude · claude-sonnet-5-5\"; demo-build reads \"pi · openai-codex/gpt-6-astra\".",
+      "check": "[id^=restart-agent-][title=claude]"
+    },
+    {
+      "say": "Press Resume",
+      "changed": "The panel moves left so the button and the results stay in view.",
+      "do": ["click #__walkthrough_panel #side", "click #restart-resume", "wait #restart-progress"],
+      "see": "The button becomes the progress line. The coordinator starts first, one row at a time.",
+      "check": "#restart-progress"
+    },
+    {
+      "say": "The coordinators resume first",
+      "changed": "",
+      "do": ["wait #restart-rows li:has-text('demo-epic'):has-text('Resumed')"],
+      "see": "coordinator, then demo-epic, read Resumed; demo-build is next.",
+      "check": "#restart-rows li:has-text('demo-epic'):has-text('Resumed')"
+    },
+    {
+      "say": "The build resumes in the coordinator's window",
+      "changed": "demo-build opens in the coordinator's window on the scratch tmux server, not in a window of its own.",
+      "do": ["wait #restart-done"],
+      "see": "Each row reads Resumed, and the line reads \"3 resumed, 0 not resumed.\" On the scratch server, demo-build is a pane in the coordinator window: tmux -L recovery-fixes-scratch list-panes -a -F '#{window_name} #{pane_id} #{@build}'",
+      "check": "#restart-done"
+    },
+    {
+      "say": "Dismiss the banner",
+      "changed": "",
+      "do": ["click #restart-dismiss"],
+      "see": "The banner closes; the three sessions are live in the tree.",
+      "check": "#all-sessions"
+    }
+  ]
+}
