@@ -33,6 +33,7 @@ defmodule Foreman.QueuedNote do
   event(:failed_while_typing, source: :observed)
   event(:started, source: :observed)
   event(:restart, source: :observed)
+  event(:prompt_text, source: :observed)
   event(:withdraw)
   effects([:save, :type])
   guard(:expired?)
@@ -92,6 +93,10 @@ defmodule Foreman.QueuedNote do
   transition(:restart, from: :entered, to: :sent_not_started, do: [save: :sent_not_started])
   ignore(:restart, from: :any)
   transition(:withdraw, from: :waiting, to: :cancelled, do: [save: :withdrawn])
+  # A check found the target idle with text in its prompt: the message stays waiting and
+  # the row records when, so the waiting line can name the draft (fm-jsa.10).
+  transition(:prompt_text, from: :waiting, to: :waiting, do: [save: :prompt_text])
+  ignore(:prompt_text, from: :any)
   invalid([:entered, :refused, :not_entered, :failed_while_typing, :withdraw], from: :any)
 
   def expired?(_, %{now: now, hold_until: %DateTime{} = at}), do: DateTime.compare(now, at) != :lt

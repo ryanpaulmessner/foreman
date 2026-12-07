@@ -125,6 +125,48 @@ defmodule ForemanWeb.SessionMessageLiveTest do
     assert has_element?(reloaded, "#session-message-send[disabled]")
   end
 
+  test "waiting: an idle session with text in its prompt shows the draft line, then the working line",
+       %{conn: conn, row: row} do
+    row = set_state(row, "idle")
+    view = open(conn, row)
+    send_text(view, "Check the build")
+    note = Foreman.SessionMessages.latest(row.id)
+
+    QueuedNotes.run(
+      ready: fn _, _ -> {:error, :prompt_busy} end,
+      claim_lock: fn _, fun, _ -> fun.() end,
+      type: fn _, _, _ -> flunk("typed over a draft") end
+    )
+
+    send(view.pid, :reconcile)
+
+    assert has_element?(
+             view,
+             "#session-message-waiting-#{note.id}",
+             "Waiting to send: epic has text in its prompt."
+           )
+
+    refute has_element?(view, "#session-message-waiting-#{note.id}", "is working")
+    assert has_element?(view, "#session-message-cancel-#{note.id}", "Cancel")
+
+    # A reload keeps the draft line.
+    assert has_element?(
+             open(conn, row),
+             "#session-message-waiting-#{note.id}",
+             "Waiting to send: epic has text in its prompt."
+           )
+
+    # Ryan sends his draft and the session works: the line follows.
+    set_state(row, "working")
+    send(view.pid, :reconcile)
+
+    assert has_element?(
+             view,
+             "#session-message-waiting-#{note.id}",
+             "Waiting to send: epic is working."
+           )
+  end
+
   test "waiting: the queue types it one time when the session is idle, then the line is Sent",
        %{conn: conn, row: row} do
     view = open(conn, row)
