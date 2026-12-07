@@ -2,7 +2,7 @@
 id: fm-jsa.8
 title: "The half-sentence check on real sessions"
 type: task
-status: in_progress
+status: closed
 priority: 2
 parent: fm-jsa
 blocked_by: ["fm-jsa.4","fm-jsa.7"]
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-02
-closed: null
-close_reason: null
+closed: 2026-12-07
+close_reason: "Merged in PR 78. Real runs: builds/fm-jsa.8/report.md."
 ---
 
 Spec: `docs/specs/safe-send.md`. Design pack: `docs/specs/safe-send.design.md`. Read both before you start; the decision numbers below are the spec's.
