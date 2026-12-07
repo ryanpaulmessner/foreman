@@ -1,3 +1,7 @@
+# Board-safe: no test, and no process or tmux pane a test starts, can reach a real board,
+# its token or its spool database (fm-txy). See Foreman.TestEnv.
+Foreman.TestEnv.apply!()
+
 # Hermetic: the suite never reads the operator's ~/.config/foreman (it maps this checkout's
 # path to a ticket prefix, which flips CLI tests into file mode). Tests needing config set their own.
 config_dir =
