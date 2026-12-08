@@ -125,4 +125,21 @@ defmodule Foreman.CLIWaitExitTest do
 
     assert Jason.decode!(output) == %{"id" => "done", "state" => "declined"}
   end
+
+  test "a found card prints no error lines, although the card has its own kind field" do
+    for state <- ~w(pending answered) do
+      stderr =
+        capture_io(:stderr, fn ->
+          capture_io(fn ->
+            CLI.run(["wait", "a", "--timeout", "0"],
+              http: fn _, _ ->
+                {:ok, %{status: 200, body: %{"state" => state, "kind" => "decision"}}}
+              end
+            )
+          end)
+        end)
+
+      assert stderr == ""
+    end
+  end
 end

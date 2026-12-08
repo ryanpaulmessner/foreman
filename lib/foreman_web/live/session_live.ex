@@ -676,6 +676,13 @@ defmodule ForemanWeb.SessionLive do
   defp not_checked(view, at),
     do: SessionState.unreadable(view, at)
 
+  # fm-w7e.7: a Pi build sets `last_seen_at` only on register.
+  defp last_activity_at(row) do
+    [row.report_at, row.output_at, row.last_seen_at]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max(DateTime, fn -> row.started_at end)
+  end
+
   defp saved_line(%{reason: "exit"}, _), do: ", saved when the agent exited."
   defp saved_line(%{reason: "stop"}, _), do: ", saved when you pressed Stop."
   defp saved_line(%{reason: "park"}, _), do: ", saved when the session was parked."
@@ -818,7 +825,7 @@ defmodule ForemanWeb.SessionLive do
               <span :if={is_nil(@row.ended_at)} id="session-live-line" class="bb-session-live">
                 <%= if @connected do %>
                   <span class="bb-dot mr-1" aria-hidden="true"></span>Live · updated
-                  <.timestamp at={@row.last_seen_at || @row.started_at} />
+                  <.timestamp at={last_activity_at(@row)} />
                 <% else %>
                   <span class="bb-dot bb-dot-grey mr-1" aria-hidden="true"></span>Connecting…
                 <% end %>

@@ -31,6 +31,7 @@ defmodule ForemanWeb.AgentController do
 
   defp respond(conn, request) do
     {status, body} = Foreman.AgentCommands.execute(request)
+    if Foreman.AgentCommands.write?(request), do: Foreman.ScratchReplyDelay.hold()
     conn |> put_status(status) |> json(body)
   end
 end

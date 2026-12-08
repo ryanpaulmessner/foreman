@@ -49,6 +49,49 @@ defmodule ForemanWeb.CardQuestionsTest do
     assert has_element?(reloaded, "#card-question-waiting-#{r.id}")
   end
 
+  test "Ask on an idle session with text in its prompt shows the draft line, then the working line",
+       %{conn: conn, request: r} do
+    register(r)
+    source = Foreman.RequestSource.row(Requests.get(r.id))
+
+    set_state =
+      &(&1
+        |> Ecto.Changeset.change(state: &2, state_at: DateTime.utc_now())
+        |> Foreman.Repo.update!())
+
+    source = set_state.(source, "idle")
+
+    {:ok, view, _} = live(conn, "/needs-you")
+    ask(view, r, "Why this option?")
+
+    Foreman.QueuedNotes.run(
+      ready: fn _, _ -> {:error, :prompt_busy} end,
+      claim_lock: fn _, fun, _ -> fun.() end,
+      type: fn _, _, _ -> flunk("typed over a draft") end
+    )
+
+    send(view.pid, :reconcile)
+
+    assert has_element?(
+             view,
+             "#card-question-waiting-#{r.id}",
+             "Waiting to send: build has text in its prompt."
+           )
+
+    refute has_element?(view, "#card-question-waiting-#{r.id}", "is working")
+    assert has_element?(view, "#card-question-cancel-#{r.id}", "Cancel")
+
+    # Ryan sends his draft and the session works: the line follows.
+    set_state.(source, "working")
+    send(view.pid, :reconcile)
+
+    assert has_element?(
+             view,
+             "#card-question-waiting-#{r.id}",
+             "Waiting to send: build is working."
+           )
+  end
+
   test "Cancel restores the question text and cancels the queued message", %{
     conn: conn,
     request: r

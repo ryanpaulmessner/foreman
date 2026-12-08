@@ -43,6 +43,11 @@ if config_env() == :dev do
   if database_url = System.get_env("DATABASE_URL") do
     config :foreman, Foreman.Repo, url: database_url
   end
+
+  # Scratch boards only; Foreman.ScratchReplyDelay keeps it off on port 4747 and foreman_dev.
+  if delay = System.get_env("FOREMAN_SCRATCH_REPLY_DELAY_MS") do
+    config :foreman, scratch_reply_delay_ms: String.to_integer(delay)
+  end
 end
 
 # The tmux server holding coordinator-launched (pi) windows that Continue may type into;

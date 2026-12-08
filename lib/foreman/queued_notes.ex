@@ -70,6 +70,23 @@ defmodule Foreman.QueuedNotes do
 
   def waiting?(%{state: state}), do: state in ["waiting", "typing"]
   def waiting?(_), do: false
+
+  @doc """
+  Why a waiting message is held, for its waiting line: `:prompt_text` when the target is
+  idle and a check in this idle spell found text in its prompt, else `:working` (also for
+  a row no check has seen). Needs the target preloaded as `coordinator`.
+  """
+  def hold_reason(%Note{
+        state: "waiting",
+        prompt_text_at: %DateTime{} = seen,
+        coordinator: %AgentSession{state_at: %DateTime{} = since} = target
+      }) do
+    if idle?(target) and DateTime.compare(seen, since) != :lt,
+      do: :prompt_text,
+      else: :working
+  end
+
+  def hold_reason(_), do: :working
   def open_relaunch(nil), do: nil
 
   def open_relaunch(subject_id) do
@@ -103,14 +120,16 @@ defmodule Foreman.QueuedNotes do
     |> Map.new(&{&1.request_id, &1})
   end
 
+  @doc "Per card, its latest card question's version: a new hold reason re-renders the card."
   def question_versions(ids) do
     Repo.all(
       from n in Note,
+        join: t in assoc(n, :coordinator),
         where: n.request_id in ^ids and n.kind == "card_question",
         order_by: n.id,
-        select: {n.request_id, {n.id, n.state}}
+        preload: [coordinator: t]
     )
-    |> Map.new()
+    |> Map.new(&{&1.request_id, {&1.id, &1.state, hold_reason(&1)}})
   end
 
   @doc "The latest card question, including its stored delivery result."
@@ -236,21 +255,35 @@ defmodule Foreman.QueuedNotes do
       source = Foreman.RequestSource.source(target)
       ready = Keyword.get(opts, :ready, &Foreman.SessionTmux.prompt_ready/2)
 
-      if idle?(target) and ready.(source, opts) == :ok do
-        case claim(note.id, opts) do
-          %Note{state: "typing"} = claimed ->
-            attempt(claimed, Foreman.RequestSource.source(claimed.coordinator), opts)
-            :attempted
+      cond do
+        not idle?(target) ->
+          :waiting
 
-          _ ->
-            :waiting
-        end
-      else
-        :waiting
+        ready.(source, opts) == :ok ->
+          case claim(note.id, opts) do
+            %Note{state: "typing"} = claimed ->
+              attempt(claimed, Foreman.RequestSource.source(claimed.coordinator), opts)
+              :attempted
+
+            _ ->
+              :waiting
+          end
+
+        true ->
+          prompt_text(note, target, opts)
+          :waiting
       end
     else
       :waiting
     end
+  end
+
+  # Saved once per idle spell of the target, so a draft that stays adds no write per tick.
+  defp prompt_text(note, target, opts) do
+    if hold_reason(%{note | coordinator: target}) != :prompt_text,
+      do: transaction(fn -> move(locked(note.id), :prompt_text, now(opts), opts) end)
+
+    :ok
   end
 
   defp claim(id, opts) do
@@ -367,6 +400,7 @@ defmodule Foreman.QueuedNotes do
             :claim -> [claimed_at: now]
             :release -> [claimed_at: nil]
             :entered -> [entered_at: now]
+            :prompt_text -> [prompt_text_at: now]
             _ -> [done_at: now, reason: to_string(reason)]
           end
 

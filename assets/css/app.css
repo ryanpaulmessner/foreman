@@ -65,6 +65,8 @@ body { margin: 0; background: var(--background-base); }
 .bb-session-waiting-capped > :nth-child(n+7) { display: none; }
 .bb-session-wait { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border: 1px solid var(--border-base); border-left: 3px solid var(--primary); border-radius: 8px; background: var(--surface); min-width: 0; transition: background .15s; }
 .bb-session-wait.bb-session-done { border-left-color: var(--success); }
+/* Done badge text: 17% black (theme: 15%) reaches 4.5:1 on its soft background in light; dark keeps the theme colour. */
+.bb-state-done { color: light-dark(color-mix(in oklab, var(--success), black 17%), var(--success-soft-foreground)); }
 .bb-session-wait:hover { background: var(--background-sunken); }
 .bb-session-row { --session-depth: 0; position: relative; display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(120px, 1fr) minmax(90px, .6fr) minmax(180px, 1fr) 176px; align-items: center; gap: 12px; min-height: 43px; padding: 4px 12px; border-bottom: 1px solid var(--border-base); }
 .bb-session-row:hover { background: var(--background-sunken); }

@@ -4,18 +4,21 @@ defmodule Foreman.AgentCommands do
   alias Foreman.{Agent, AgentCatalog, Overlay, Repo}
 
   # A session capture is an idempotent upsert of up to 1 MB of pane text: it keeps no receipt.
+  @without_receipt [
+    "show",
+    "ls",
+    "wait",
+    "session_capture",
+    "session_explain",
+    "send_status"
+  ]
+
   def execute(request) do
-    if request["action"] in [
-         "show",
-         "ls",
-         "wait",
-         "session_capture",
-         "session_explain",
-         "send_status"
-       ],
-       do: command(request),
-       else: write(request)
+    if write?(request), do: write(request), else: command(request)
   end
+
+  @doc "True for a command that runs once per request id (every command but reads and captures)."
+  def write?(request), do: request["action"] not in @without_receipt
 
   defp write(%{"request_id" => id} = request) do
     case Ecto.UUID.dump(id) do

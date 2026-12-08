@@ -21,6 +21,8 @@ defmodule Foreman.QueuedNotes.Note do
     field :question_text, :string
     field :reason, :string
     field :claimed_at, :utc_datetime_usec
+    # When a check last found the target idle with text in its prompt (`prompt_text` event).
+    field :prompt_text_at, :utc_datetime_usec
     field :done_at, :utc_datetime_usec
     timestamps(type: :utc_datetime_usec)
   end

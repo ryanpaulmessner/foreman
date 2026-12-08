@@ -114,11 +114,16 @@ defmodule Foreman.SessionCaptures do
   is found as an ask's would be (`Foreman.AgentSessions.resolve_asker/1`). Returns
   `{:ok, capture}`, `{:unknown, warning}` or `{:error, reason}`. A default-server row
   then takes `exited` in a separate transaction, leaving its pane open.
+
+  The request must come from the row's own pane on the row's own tmux server; anything
+  else (no pane, a tmux server the board does not know, another pane) is refused with
+  `{:error, :not_own_pane}` and saves nothing (fm-txy).
   """
   def record_exit(%{"output" => output} = params) when is_binary(output) do
     case AgentSessions.resolve_asker(params) do
       {:ok, row} ->
-        with {:ok, capture} <- save(row.id, output, :exit) do
+        with :ok <- own_pane(row, params),
+             {:ok, capture} <- save(row.id, output, :exit) do
           if row.tmux_server == "default", do: AgentSessions.end_session(row, nil, :exited)
           {:ok, capture}
         end
@@ -129,6 +134,16 @@ defmodule Foreman.SessionCaptures do
   end
 
   def record_exit(_), do: {:error, :invalid_output}
+
+  defp own_pane(row, params) do
+    pane = params["tmux_pane"]
+    server = AgentSessions.server_for_socket(params["tmux_socket"])
+
+    if is_binary(pane) and is_binary(server) and row.pane_id == pane and
+         row.tmux_server in AgentSessions.same_servers(server),
+       do: :ok,
+       else: {:error, :not_own_pane}
+  end
 
   @doc "Persist monitor observations outside session transactions and return the updated save cache."
   def save_observations(history) do

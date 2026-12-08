@@ -329,6 +329,60 @@ defmodule ForemanWeb.SessionLiveTest do
     end
   end
 
+  describe "the Live line uses the newest report or screen change (fm-w7e.7)" do
+    defp live_line_session(name, attrs) do
+      now = DateTime.utc_now()
+      row = agent_session(name: name, started_at: DateTime.add(now, -50 * 60))
+
+      row
+      |> Ecto.Changeset.change(Map.merge(%{last_seen_at: DateTime.add(now, -45 * 60)}, attrs))
+      |> Foreman.Repo.update!()
+    end
+
+    defp iso(at), do: DateTime.to_iso8601(at)
+
+    test "a session with only screen changes shows the last screen change", %{conn: conn} do
+      at = DateTime.add(DateTime.utc_now(), -5)
+      row = live_line_session("screen-only", %{output_mark: "m1", output_at: at})
+      {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+      assert has_element?(view, "#session-live-line time[datetime='#{iso(at)}']", "just now")
+      refute has_element?(view, "#session-live-line", "45 min ago")
+    end
+
+    test "a session with only reports shows the last report", %{conn: conn} do
+      at = DateTime.add(DateTime.utc_now(), -3 * 60)
+
+      row =
+        live_line_session("report-only", %{report_state: "working", report_seq: 1, report_at: at})
+
+      {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+      assert has_element?(view, "#session-live-line time[datetime='#{iso(at)}']", "3 min ago")
+    end
+
+    test "with both, the newer one wins", %{conn: conn} do
+      now = DateTime.utc_now()
+      report_at = DateTime.add(now, -30 * 60)
+      output_at = DateTime.add(now, -2 * 60)
+
+      row =
+        live_line_session("both", %{
+          report_state: "working",
+          report_seq: 1,
+          report_at: report_at,
+          output_mark: "m1",
+          output_at: output_at
+        })
+
+      {:ok, view, _} = live(conn, "/sessions/#{row.id}")
+
+      assert has_element?(
+               view,
+               "#session-live-line time[datetime='#{iso(output_at)}']",
+               "2 min ago"
+             )
+    end
+  end
+
   test "unknown id shows the breadcrumb and plain text", %{conn: conn} do
     {:ok, view, _} = live(conn, "/sessions/not-an-id")
     assert has_element?(view, "#session-breadcrumb")

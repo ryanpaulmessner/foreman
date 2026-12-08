@@ -264,7 +264,8 @@ defmodule ForemanWeb.SessionState do
 
   @doc "The shared badge and second line; the second line's time shows in full on hover."
   def badge(assigns) do
-    assigns = assign(assigns, :idle, assigns.view.label == "Idle")
+    assigns =
+      assign(assigns, idle: assigns.view.label == "Idle", done: assigns.view.label == "Done")
 
     ~H"""
     <span id={@id} class="inline-flex min-w-0 flex-wrap items-center gap-2">
@@ -273,7 +274,7 @@ defmodule ForemanWeb.SessionState do
         color={@view.color}
         variant={@view.variant}
         size="sm"
-        class={[@idle && "bg-sunken", "shrink-0"]}
+        class={[@idle && "bg-sunken", @done && "bb-state-done", "shrink-0"]}
       >
         <.icon :if={@view.icon} name={@view.icon} class="icon size-3.5" />
         {@view.label}
