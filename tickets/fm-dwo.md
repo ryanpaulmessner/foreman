@@ -25,3 +25,6 @@ A watcher now saves the kill, launchctl, devserve and mix processes of the last 
 - [ ] The sender is named with evidence.
 - [ ] The live board runs 4 hours with builds and previews active and gets no SIGTERM, or each one is from a named, wanted action.
 - [ ] A scratch board cannot stop the live board (test or scripted proof).
+
+## Notes
+- 2026-12-08 claude: 2026-12-07: cause found. Not board code. Build sessions in other repos ran pkill -f "mix phx.server" (pattern kill of every Phoenix server on the machine). Five stops (17:59, 18:30, 19:11, 19:48, 20:23 local) match brand-cms Pi builders at UTC 22:58:48, 23:30:27, 00:11:06, 00:48:05, 01:23:30 (Pi session files, folder --Users-ryanmessner-dev-work-brand-cms--); the sixth (20:43) is the Lookout builder (reported by app-watch). Both coordinators are told. The dispatch brief template now has the stop-by-PID rule (skills bbe3179). Open: a hard guard in the Pi house-guard package and the Claude shell hook (Ryan owns both).
