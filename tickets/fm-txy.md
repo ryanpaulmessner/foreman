@@ -2,7 +2,7 @@
 id: fm-txy
 title: "A foreman build that runs the test suite is marked ended on the live board (a test path calls the real foreman session capture)"
 type: bug
-status: in_progress
+status: closed
 priority: 2
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-07
-closed: null
-close_reason: null
+closed: 2026-12-08
+close_reason: "Merged in PR 81 (b556ca6). Cause: SessionTmuxTest ran a launch line with the build pane environment. Not live until the next board update."
 ---
 
 Found on 2026-12-07, about one hour after the live board was updated to main 818ad5a. Two Pi builds in foreman worktrees (ask-proof, pane %1438; ui-polish, pane %1439) were marked ended with end_reason exited on the live board 70 to 100 s after launch, while both still ran. For each, session_captures has a row with reason exit whose output is the real screen of the build pane. So foreman session capture ran with the build own environment (TMUX, TMUX_PANE, FOREMAN_SESSION, the token file from the shell profile, default FOREMAN_URL) and reached the live board; SessionCaptures.record_exit then ends a default-server row. Neither Pi exited and pi-window does not call it. The only caller in the repo is the launch line in lib/foreman/session_launch.ex (; foreman session capture; after the agent command). Suspect: a test, or a preview step, runs that launch line (or the CLI) for real with the inherited environment while the build runs its base suite. A build of another repo (cms-builder) was not ended. Before the update the old board code did not end the row, so this was not seen.
