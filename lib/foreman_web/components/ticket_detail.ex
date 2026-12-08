@@ -601,12 +601,13 @@ defmodule ForemanWeb.TicketDetail do
 
     assigns =
       assign(assigns,
-        full: time && DateTime.to_iso8601(time),
+        iso: time && DateTime.to_iso8601(time),
+        full: time && ForemanWeb.RelativeTime.full(time),
         relative: time && ForemanWeb.RelativeTime.format(time)
       )
 
     ~H"""
-    <time :if={@full} datetime={@full} title={@full}>{@relative}</time><span :if={is_nil(@full)}>—</span>
+    <time :if={@iso} datetime={@iso} title={@full}>{@relative}</time><span :if={is_nil(@iso)}>—</span>
     """
   end
 
