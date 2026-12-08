@@ -2,7 +2,7 @@
 id: fm-dwo
 title: "The live board gets SIGTERM about every 40 minutes since the update; scratch boards got it at the same moment"
 type: bug
-status: in_progress
+status: closed
 priority: 1
 parent: null
 blocked_by: []
@@ -11,8 +11,8 @@ supersedes: []
 discovered_from: null
 labels: []
 created: 2026-12-08
-closed: null
-close_reason: null
+closed: 2026-12-08
+close_reason: "Cause named: pkill -f \"mix phx.server\" from Pi builders in brand-cms and Lookout (7 of 7 stops, builds/fm-dwo/report.md). No board code change. Guard added to the shell hook on Ryan card 593b0fe4; brief template has the stop-by-PID rule. No stop since 20:45 on 2026-12-07; reopen if board-wrapper.log shows a new one."
 ---
 
 Found on 2026-12-07. board-wrapper.log: mix phx.server exited (0) at 17:59:13, 18:30:52, 19:11:29 and 19:48:32 (board.sh restarts it after 5 s). board.log has "SIGTERM received - shutting down" each time. The wrapper log has no such exit before today; the board was updated to main at 17:19. Two builders reported that their scratch boards (mix phx.server in foreman worktrees, ports 4848 and 4852, FOREMAN_ROLE=all) got a SIGTERM they did not send at 17:58, the same moment as the first live stop.
