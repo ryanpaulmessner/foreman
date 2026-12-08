@@ -19,3 +19,6 @@ Found by the fm-qpm.1 build. MIX_ENV=prod mix escript.build builds, but every co
 
 ## Acceptance
 - [ ] Either a prod-built escript runs foreman doc path and foreman ready with no DATABASE_URL, or the README says the CLI is built with MIX_ENV=dev and why.
+
+## Notes
+- 2026-12-08 claude: 2026-12-07: hit on the live machine. deploy/board-update --cli installed the prod escript and every foreman call crashed for about 3 min. See the new deploy script ticket.

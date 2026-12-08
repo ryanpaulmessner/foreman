@@ -35,3 +35,4 @@ Prove the work from outside the code and close the tickets it replaces (spec dec
 
 ## Notes
 - 2026-12-07 claude: 2026-12-07 17:19: live board updated to main 818ad5a (Ryan, card 5a5b2b09: Update now). 14 migrations run; backup at ~/dev/foreman-worktrees/backups/foreman_dev-20261207-pre-update.dump. The live-board checks can start.
+- 2026-12-08 claude: 2026-12-07 19:46: live board on main 3deef75 (merge 8d90f0c in the live checkout); CLI at ~/.local/bin/foreman is a MIX_ENV=dev escript of 3deef75 (the prod one from deploy/board-update --cli cannot start). Live 20-asks run can be done.
