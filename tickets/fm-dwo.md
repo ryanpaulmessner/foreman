@@ -2,7 +2,7 @@
 id: fm-dwo
 title: "The live board gets SIGTERM about every 40 minutes since the update; scratch boards got it at the same moment"
 type: bug
-status: open
+status: in_progress
 priority: 1
 parent: null
 blocked_by: []
