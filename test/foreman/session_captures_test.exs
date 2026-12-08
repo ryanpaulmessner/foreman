@@ -201,6 +201,15 @@ defmodule Foreman.SessionCapturesTest do
     } do
       row = agent_session(name: "exit-build", pane_id: pane)
       {path, 0} = System.cmd("tmux", ~w(-L #{socket} display-message -p #{"\#{socket_path}"}))
+      # The board knows this scratch server as its external (default) server.
+      old_socket = Application.get_env(:foreman, :external_tmux_socket)
+      Application.put_env(:foreman, :external_tmux_socket, socket)
+
+      on_exit(fn ->
+        if old_socket,
+          do: Application.put_env(:foreman, :external_tmux_socket, old_socket),
+          else: Application.delete_env(:foreman, :external_tmux_socket)
+      end)
 
       with_env(
         %{
@@ -268,6 +277,30 @@ defmodule Foreman.SessionCapturesTest do
                })
 
       assert message =~ "The board does not know this session"
+    end
+
+    test "a capture that does not come from the row's own pane and server neither saves nor ends it" do
+      row = agent_session(name: "cap-own", pane_id: "%31")
+      unpaned = agent_session(name: "cap-unpaned", pane_id: nil)
+      base = %{"action" => "session_capture", "output" => "stranger\n"}
+
+      for request <- [
+            # A scratch tmux server the board does not know, with the same pane number.
+            %{"session" => "cap-own", "tmux_pane" => "%31", "tmux_socket" => "/tmp/tmux-1/x"},
+            # No pane at all.
+            %{"session" => "cap-own"},
+            # A row with no pane cannot be matched.
+            %{"session" => "cap-unpaned", "tmux_pane" => "%31"}
+          ] do
+        assert {422, %{error: :not_own_pane}} =
+                 Foreman.AgentCommands.execute(Map.merge(base, request))
+      end
+
+      for live <- [row, unpaned] do
+        assert SessionCaptures.get(live.id) == nil
+        assert %{state: state, end_reason: nil} = AgentSessions.get(live.id)
+        refute state == "ended"
+      end
     end
   end
 
