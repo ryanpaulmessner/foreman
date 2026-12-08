@@ -21,3 +21,6 @@ The `orient` skill reads Needs you by fetching the rendered /needs-you page, bec
 - Then switch the `orient` skill (skills repo) from the HTML read to `foreman requests --json`.
 
 Acceptance: with two pending requests on a scratch board, `foreman requests --json` lists both oldest first and matches /needs-you; with the app down it exits non-zero with a clear message (a read, not spooled); `mix precommit` green.
+
+## Notes
+- 2026-12-08 claude: 2026-12-08: asked for again by the brand-cms coordinator: it lost a card id from its shell output and posted the same decision twice (cms-ye0.2). Needs: list my pending cards, and find cards by ticket. Also: zsh -i -c prints gitstatus errors around the id; agents should take the last stdout line with 2>/dev/null.
