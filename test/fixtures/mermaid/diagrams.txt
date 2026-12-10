@@ -1,0 +1,89 @@
+# Diagram checks
+
+## Data
+
+```mermaid
+erDiagram
+  agent_sessions ||--o{ approval_requests : asks
+  agent_sessions {
+    uuid id PK
+    text name
+    text kind "coordinator or build"
+    text harness "claude or pi"
+    text model
+    text worker "+ column: foreman, coordinator, builder, reviewer or empty"
+    text ticket
+    text state
+  }
+  approval_requests {
+    uuid id PK
+    text kind "decision, review_ui, push, open_pr, merge, chore, batch"
+    jsonb facts "~ gains a gate name for gate kinds"
+    text state
+  }
+```
+
+## States
+
+```mermaid
+stateDiagram-v2
+  [*] --> Planned
+  state Work {
+    Planned --> Ready
+    Ready --> Building
+    Building --> Checking
+    Checking --> Reviewing
+    Reviewing --> Approved
+    Reviewing --> Building
+    Checking --> Building
+    Approved --> Shipping
+    Shipping --> Done
+    Building --> Paused
+    Paused --> Ready
+    Ready --> Cancelled
+    Planned --> Cancelled
+    Paused --> Cancelled
+    Checking --> Paused
+    Reviewing --> Paused
+    Shipping --> Paused
+    Approved --> Reviewing
+  }
+  Done --> [*]
+  Cancelled --> [*]
+```
+
+## Sequence
+
+```mermaid
+sequenceDiagram
+  participant Author
+  participant Board
+  participant Reviewer
+  Author->>Board: Send document
+  Board->>Reviewer: Request review
+  alt Approved
+    Reviewer->>Board: Approve
+    Board->>Author: Ready
+  else Changes needed
+    Reviewer->>Board: Request changes
+    Board->>Author: Revise
+  end
+```
+
+## Flow
+
+```mermaid
+flowchart LR
+  A[Read document] --> B{Valid source?}
+  B -->|Yes| C[Draw diagram]
+  B -->|No| D[Show source]
+  C --> E[Review diagram]
+  E --> F[Approve document]
+```
+
+## Invalid source
+
+```mermaid
+flowchart LR
+  A[Unclosed
+```

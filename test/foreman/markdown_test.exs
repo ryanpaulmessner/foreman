@@ -10,6 +10,18 @@ defmodule Foreman.MarkdownTest do
     assert html =~ "phx-update=\"ignore\""
   end
 
+  test "incident diagram comments reach the hook unchanged" do
+    markdown = File.read!("test/fixtures/mermaid/diagrams.txt")
+    [_, source] = Regex.run(~r/```mermaid\n(.*?)```/s, markdown)
+    doc = markdown |> Foreman.Markdown.render() |> LazyHTML.from_fragment()
+
+    assert LazyHTML.query(doc, ".fm-diagram:first-of-type pre") |> LazyHTML.text() == source
+    assert source =~ ~s(jsonb facts "~ gains a gate name for gate kinds")
+
+    assert length(LazyHTML.query(doc, ".fm-diagram[phx-update=ignore]") |> LazyHTML.to_tree()) ==
+             5
+  end
+
   test "twelve mermaid diagrams each retain their own source exactly once" do
     sources = Enum.map(0..11, &"graph TD\n Node#{&1} --> End#{&1}\n")
     markdown = Enum.map_join(sources, "\n", &("```mermaid\n" <> &1 <> "```\n"))
