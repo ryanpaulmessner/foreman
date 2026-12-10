@@ -27,3 +27,6 @@ Found on 2026-12-07 in the second live update (Ryan approved the run on card 889
 - [ ] The cli step installs a CLI that starts with no DATABASE_URL and no SECRET_KEY_BASE, runs it (foreman help, and one read against the board) before it replaces the old file, and keeps the old file as a backup.
 - [ ] fm-dva is closed with this, or fixed first.
 - [ ] Tests for the three points in the script tests.
+
+## Notes
+- 2026-12-10 claude: 2026-12-10: the dev CLI installed by hand on 2026-12-07 was built with Erlang 29 and failed under asdf Erlang 27 with a nil_escript load error (seen after the restart of 2026-12-09). Rebuilt at 3deef75 under Erlang 27 with its own build path; it runs under 27 and 29; installed 2026-12-10 02:03. Old file: ~/dev/foreman-worktrees/backups/foreman-cli-otp29-20261207. The deploy script cli step must build with the oldest Erlang any session uses.
