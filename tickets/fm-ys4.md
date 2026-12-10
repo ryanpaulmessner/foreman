@@ -2,7 +2,7 @@
 id: fm-ys4
 title: "A Mermaid block can freeze the browser tab that shows a document"
 type: bug
-status: open
+status: in_progress
 priority: 2
 parent: null
 blocked_by: []
@@ -20,3 +20,6 @@ Found 2026-12-10. The document drawer on a Needs you card drew docs/specs/open-f
 Reproduce: node ~/dev/utils/skills/skills/design-pack/scripts/check-mermaid.cjs on a file with an erDiagram whose attribute comment has a tilde. Mermaid CLI 12.2.0 draws the same block, so a newer Mermaid may fix it.
 
 Ideas, not decided: update the vendored Mermaid (needs Ryan's approval for the download, as before); draw each block only after a click when a document has many; refuse known bad input before render. The author-side check now exists in the design-pack skill.
+
+## Notes
+- 2026-12-10 claude: Decision (Ryan, chat, 2026-12-10): upgrade whatever is needed so diagrams draw better. Coordinator trial in a headless browser: Mermaid 12.4.1 draws the tilde data diagram in about 130 ms and routes arrows at right angles with rounded corners by default; the ELK add-on gave no visible gain. Plan: vendor 12.4.1, board-matched base theme, no ELK. Build: mermaid-upgrade.
